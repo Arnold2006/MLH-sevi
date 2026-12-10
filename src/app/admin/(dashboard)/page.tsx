@@ -1,17 +1,15 @@
 import Link from "next/link";
-import { loadGallery, loadMessages, loadServices } from "@/lib/db";
+import { loadMessages, loadServices } from "@/lib/db";
 import PageHeader from "@/components/admin/PageHeader";
 import {
   ArrowRightIcon,
-  ImageIcon,
   InboxIcon,
   WrenchIcon,
 } from "@/components/icons";
 
 export default async function AdminOverviewPage() {
-  const [services, gallery, messages] = await Promise.all([
+  const [services, messages] = await Promise.all([
     loadServices(),
-    loadGallery(),
     loadMessages(),
   ]);
   const unread = messages.filter((m) => !m.read).length;
@@ -22,12 +20,6 @@ export default async function AdminOverviewPage() {
       value: services.length,
       href: "/admin/services",
       icon: WrenchIcon,
-    },
-    {
-      label: "Billeder i galleriet",
-      value: gallery.length,
-      href: "/admin/gallery",
-      icon: ImageIcon,
     },
     {
       label: "Ulæste beskeder",
@@ -44,7 +36,7 @@ export default async function AdminOverviewPage() {
         description="Alt, som besøgende ser, kan redigeres herfra."
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         {stats.map(({ label, value, href, icon: Icon }) => (
           <Link
             key={href}
@@ -67,7 +59,7 @@ export default async function AdminOverviewPage() {
           <h2 className="font-bold text-slate-900">Genveje</h2>
           <ul className="mt-4 space-y-1 text-sm">
             {[
-              { href: "/admin/gallery", label: "Upload et nyt projektbillede" },
+              { href: "/admin/media", label: "Upload billeder til Mediebiblioteket" },
               { href: "/admin/services", label: "Tilføj eller redigér en ydelse" },
               {
                 href: "/admin/settings",

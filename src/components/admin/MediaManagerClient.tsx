@@ -50,7 +50,7 @@ export default function MediaManagerClient({
         <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
           <UploadIcon className="h-4 w-4 text-amber-600" /> Upload flere billeder
         </h2>
-        <p className="mt-1 text-xs text-slate-500">Vælg op til 20 ad gangen — gemmes direkte i Mediebiblioteket. Billederne kan herefter vælges i Galleri og Indstillinger.</p>
+        <p className="mt-1 text-xs text-slate-500">Vælg op til 20 ad gangen — gemmes direkte i Mediebiblioteket. Billederne kan herefter vælges i Indstillinger eller under Ydelser.</p>
         <form action={action} className="mt-4 flex flex-wrap items-end gap-3">
           <input
             name="files"
@@ -129,7 +129,7 @@ export default function MediaManagerClient({
                     )}
                   </form>
                 </div>
-                {f.used ? <p className="text-[11px] text-slate-400">Fjern brugen i galleri/indstillinger før sletning.</p> : null}
+                {f.used ? <p className="text-[11px] text-slate-400">Fjern brugen i Indstillinger eller Ydelser før sletning.</p> : null}
               </div>
             </div>
           ))}

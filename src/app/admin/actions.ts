@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -13,19 +13,16 @@ import {
 } from "@/lib/auth";
 import { isLockedOut, registerFailure, resetAttempts } from "@/lib/login-throttle";
 import {
-  loadGallery,
   loadMessages,
   loadServices,
   loadSite,
-  saveGallery,
   saveMessages,
   saveServices,
   saveSite,
   uid,
 } from "@/lib/db";
 import { deleteStoredImage, saveUpload } from "@/lib/storage";
-import { MAX_GALLERY_IMAGES } from "@/lib/constants";
-import type { GalleryItem } from "@/lib/types";
+import { MAX_SERVICE_GALLERY } from "@/lib/constants";
 
 export interface LoginState {
   error?: string;
@@ -163,10 +160,23 @@ export async function upsertService(formData: FormData) {
   const services = await loadServices();
   const description = str(formData, "description", 1000);
   const rate = str(formData, "rate", 60);
+  const rawImage = str(formData, "image", 300);
+  const image =
+    rawImage === "" || rawImage.startsWith("/uploads/") || rawImage.startsWith("/images/")
+      ? rawImage
+      : "";
+  const gallery = [
+    ...new Set(
+      formData
+        .getAll("gallery")
+        .map((v) => String(v).trim())
+        .filter((p) => p.startsWith("/uploads/") || p.startsWith("/images/"))
+    ),
+  ].slice(0, MAX_SERVICE_GALLERY);
   if (id) {
     const idx = services.findIndex((s) => s.id === id);
     if (idx >= 0)
-      services[idx] = { ...services[idx], title, description, rate };
+      services[idx] = { ...services[idx], title, description, rate, image, gallery };
   } else {
     services.push({
       id: uid(),
@@ -174,9 +184,12 @@ export async function upsertService(formData: FormData) {
       title,
       description,
       rate,
+      image,
+      gallery,
     });
   }
   await saveServices(services);
+  revalidatePath("/admin/services");
   revalidatePath("/", "layout");
 }
 
@@ -185,6 +198,7 @@ export async function deleteService(formData: FormData) {
   const id = str(formData, "id", 80);
   const services = await loadServices();
   await saveServices(services.filter((s) => s.id !== id));
+  revalidatePath("/admin/services");
   revalidatePath("/", "layout");
 }
 
@@ -199,140 +213,14 @@ export async function moveService(formData: FormData) {
   if (swapWith < 0 || swapWith >= services.length) return;
   [services[idx], services[swapWith]] = [services[swapWith], services[idx]];
   await saveServices(services);
+  revalidatePath("/admin/services");
   revalidatePath("/", "layout");
-}
-
-export interface GalleryState {
-  ok?: boolean;
-  error?: string;
 }
 
 function filesFrom(formData: FormData, key: string): File[] {
   return formData
     .getAll(key)
     .filter((f): f is File => f instanceof File && f.size > 0);
-}
-
-export async function addGalleryItem(
-  _prev: GalleryState,
-  formData: FormData
-): Promise<GalleryState> {
-  await requireAdmin();
-  const title = str(formData, "title", 120);
-  if (!title) return { error: "Angiv en titel til projektet." };
-  const files = filesFrom(formData, "files");
-  if (files.length === 0)
-    return { error: "Vælg mindst ét billede (op til 5)." };
-  if (files.length > MAX_GALLERY_IMAGES)
-    return { error: `Maks ${MAX_GALLERY_IMAGES} billeder pr. projekt.` };
-
-  const saved: string[] = [];
-  try {
-    for (const file of files) saved.push(await saveUpload(file, title));
-  } catch (err) {
-    await Promise.all(saved.map((p) => deleteStoredImage(p)));
-    return {
-      error: err instanceof Error ? err.message : "Upload mislykkedes. Prøv igen.",
-    };
-  }
-
-  const items = await loadGallery();
-  const item: GalleryItem = {
-    id: uid(),
-    images: saved,
-    title,
-    description: str(formData, "description", 1000),
-    category: str(formData, "category", 40) || "Andet",
-    addedAt: new Date().toISOString(),
-  };
-  items.unshift(item);
-  await saveGallery(items);
-  revalidatePath("/", "layout");
-  return { ok: true };
-}
-
-export async function addGalleryImages(
-  _prev: GalleryState,
-  formData: FormData
-): Promise<GalleryState> {
-  await requireAdmin();
-  const id = str(formData, "id", 80);
-  const items = await loadGallery();
-  const item = items.find((i) => i.id === id);
-  if (!item) return { error: "Projektet blev ikke fundet." };
-
-  const files = filesFrom(formData, "files");
-  if (files.length === 0) return { error: "Vælg mindst ét billede." };
-
-  const slots = MAX_GALLERY_IMAGES - item.images.length;
-  if (slots <= 0)
-    return { error: `Projektet har allerede ${MAX_GALLERY_IMAGES} billeder.` };
-  if (files.length > slots)
-    return {
-      error: `Der er kun plads til ${slots} flere billede${slots === 1 ? "" : "r"}.`,
-    };
-
-  const saved: string[] = [];
-  try {
-    for (const file of files) saved.push(await saveUpload(file, item.title));
-  } catch (err) {
-    await Promise.all(saved.map((p) => deleteStoredImage(p)));
-    return {
-      error: err instanceof Error ? err.message : "Upload mislykkedes. Prøv igen.",
-    };
-  }
-
-  item.images.push(...saved);
-  await saveGallery(items);
-  revalidatePath("/", "layout");
-  return { ok: true };
-}
-
-export async function removeGalleryImage(formData: FormData) {
-  await requireAdmin();
-  const id = str(formData, "id", 80);
-  const idx = Number(str(formData, "index", 4));
-  const items = await loadGallery();
-  const item = items.find((i) => i.id === id);
-  if (!item || !Number.isInteger(idx) || idx < 0 || idx >= item.images.length)
-    return;
-
-  const [removed] = item.images.splice(idx, 1);
-  await deleteStoredImage(removed);
-  const updated =
-    item.images.length > 0
-      ? items
-      : items.filter((i) => i.id !== id);
-  await saveGallery(updated);
-  revalidatePath("/", "layout");
-}
-
-export async function updateGalleryItem(
-  _prev: GalleryState,
-  formData: FormData
-): Promise<GalleryState> {
-  await requireAdmin();
-  const id = str(formData, "id", 80);
-  const items = await loadGallery();
-  const item = items.find((i) => i.id === id);
-  if (!item) return { error: "Projektet blev ikke fundet." };
-  item.title = str(formData, "title", 120) || item.title;
-  item.category = str(formData, "category", 40) || item.category;
-  item.description = str(formData, "description", 1000);
-  await saveGallery(items);
-  revalidatePath("/", "layout");
-  return { ok: true };
-}
-
-export async function deleteGalleryItem(formData: FormData) {
-  await requireAdmin();
-  const id = str(formData, "id", 80);
-  const items = await loadGallery();
-  const item = items.find((i) => i.id === id);
-  if (!item) return;
-  for (const image of item.images) await deleteStoredImage(image);
-  await saveGallery(items.filter((i) => i.id !== id));
-  revalidatePath("/", "layout");
 }
 
 export async function setMessageRead(formData: FormData) {
@@ -346,65 +234,6 @@ export async function setMessageRead(formData: FormData) {
   await saveMessages(messages);
   revalidatePath("/admin", "layout");
   revalidatePath("/", "layout");
-}
-
-export async function addGalleryItemFromMedia(
-  _prev: GalleryState,
-  formData: FormData
-): Promise<GalleryState> {
-  await requireAdmin();
-  const title = str(formData, "title", 120);
-  if (!title) return { error: "Angiv en titel til projektet." };
-  const paths = formData.getAll("mediaPaths").map((v) => String(v).trim()).filter((p) => p.startsWith("/uploads/"));
-  if (paths.length === 0) return { error: "Vælg mindst ét billede fra Mediebiblioteket." };
-  if (paths.length > MAX_GALLERY_IMAGES) return { error: `Maks ${MAX_GALLERY_IMAGES} billeder pr. projekt.` };
-  const { promises: fsp2 } = await import("fs");
-  const { default: path2 } = await import("path");
-  const uploads = path2.join(process.cwd(), "public", "uploads");
-  for (const p of paths) {
-    const full = path2.join(process.cwd(), "public", p.replace(/^\//, ""));
-    if (!full.startsWith(uploads)) return { error: "Ugyldig filsti." };
-    try {
-      await fsp2.stat(full);
-    } catch {
-      return { error: `Filen findes ikke: ${p}` };
-    }
-  }
-  const items = await loadGallery();
-  items.unshift({ id: uid(), images: [...new Set(paths)], title, description: str(formData, "description", 1000), category: str(formData, "category", 40) || "Andet", addedAt: new Date().toISOString() });
-  await saveGallery(items);
-  revalidatePath("/", "layout");
-  return { ok: true };
-}
-
-export async function addGalleryImagesFromMedia(
-  _prev: GalleryState,
-  formData: FormData
-): Promise<GalleryState> {
-  await requireAdmin();
-  const id = str(formData, "id", 80);
-  const items = await loadGallery();
-  const item = items.find((i) => i.id === id);
-  if (!item) return { error: "Projektet blev ikke fundet." };
-  const paths = formData.getAll("mediaPaths").map((v) => String(v).trim()).filter((p) => p.startsWith("/uploads/"));
-  if (paths.length === 0) return { error: "Vælg mindst ét billede fra Mediebiblioteket." };
-  const slots = MAX_GALLERY_IMAGES - item.images.length;
-  if (slots <= 0) return { error: `Projektet har allerede ${MAX_GALLERY_IMAGES} billeder.` };
-  if (paths.length > slots) return { error: `Der er kun plads til ${slots} flere billede${slots === 1 ? "" : "r"}.` };
-  const unique = [...new Set(paths)].filter((p) => !item.images.includes(p));
-  if (unique.length === 0) return { error: "Billederne er allerede i projektet." };
-  const { promises: fsp2 } = await import("fs");
-  const { default: path2 } = await import("path");
-  const uploads = path2.join(process.cwd(), "public", "uploads");
-  for (const p of unique.slice(0, slots)) {
-    const full = path2.join(process.cwd(), "public", p.replace(/^\//, ""));
-    if (!full.startsWith(uploads)) return { error: "Ugyldig filsti." };
-    try { await fsp2.stat(full); } catch { return { error: `Filen findes ikke: ${p}` }; }
-  }
-  item.images.push(...unique.slice(0, slots));
-  await saveGallery(items);
-  revalidatePath("/", "layout");
-  return { ok: true };
 }
 
 export async function deleteMessage(formData: FormData) {

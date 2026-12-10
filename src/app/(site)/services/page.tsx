@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { loadServices, loadSite } from "@/lib/db";
 import { PageBand } from "@/components/ui";
 import CtaBanner from "@/components/site/CtaBanner";
+import ServiceCardMedia from "@/components/site/ServiceCardMedia";
 import {
   DropletIcon,
   HammerIcon,
@@ -41,31 +42,33 @@ export default async function ServicesPage() {
             {services.map((service, i) => {
               const Icon = ICONS[i % ICONS.length];
               return (
-                <article
+                <Link
                   key={service.id}
-                  className="card group p-6 transition hover:-translate-y-0.5 hover:shadow-md"
+                  href={`/services/${service.id}`}
+                  className="card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
                 >
-                  <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 text-amber-600 transition-colors group-hover:bg-amber-500 group-hover:text-white">
-                    <Icon className="h-6 w-6" />
-                  </span>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    {service.title}
-                  </h2>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">
-                    {service.description}
-                  </p>
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
-                    <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 ring-inset">
-                      {service.rate}
+                  <ServiceCardMedia image={service.image} title={service.title} />
+
+                  <div className="flex flex-1 flex-col p-6">
+                    <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 text-amber-600 transition-colors group-hover:bg-amber-500 group-hover:text-white">
+                      <Icon className="h-6 w-6" />
                     </span>
-                    <Link
-                      href="/contact"
-                      className="text-xs font-semibold text-slate-500 transition-colors group-hover:text-amber-600"
-                    >
-                      Få et tilbud →
-                    </Link>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {service.title}
+                    </h2>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">
+                      {service.description}
+                    </p>
+                    <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                      <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 ring-inset">
+                        {service.rate}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-500 transition-colors group-hover:text-amber-600">
+                        Se ydelsen →
+                      </span>
+                    </div>
                   </div>
-                </article>
+                </Link>
               );
             })}
           </div>

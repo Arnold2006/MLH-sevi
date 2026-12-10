@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { loadGallery, loadServices, loadSite } from "@/lib/db";
+import { loadServices, loadSite } from "@/lib/db";
 import { SectionHeading } from "@/components/ui";
-import ProjectCard from "@/components/site/ProjectCard";
 import CtaBanner from "@/components/site/CtaBanner";
+import ServiceCardMedia from "@/components/site/ServiceCardMedia";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -13,14 +13,9 @@ import {
 } from "@/components/icons";
 
 export default async function HomePage() {
-  const [site, services, gallery] = await Promise.all([
-    loadSite(),
-    loadServices(),
-    loadGallery(),
-  ]);
+  const [site, services] = await Promise.all([loadSite(), loadServices()]);
 
   const featured = services.slice(0, 6);
-  const recent = gallery.slice(0, 4);
 
   return (
     <>
@@ -135,20 +130,29 @@ export default async function HomePage() {
           />
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {featured.map((service) => (
-              <article
+              <Link
                 key={service.id}
-                className="card group p-6 transition hover:-translate-y-0.5 hover:shadow-md"
+                href={`/services/${service.id}`}
+                className="card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
               >
-                <h3 className="text-lg font-bold text-slate-900 group-hover:text-amber-600">
-                  {service.title}
-                </h3>
-                <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6 text-slate-600">
-                  {service.description}
-                </p>
-                <p className="mt-4 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 ring-inset">
-                  {service.rate}
-                </p>
-              </article>
+                <ServiceCardMedia image={service.image} title={service.title} />
+                <div className="flex flex-1 flex-col p-6">
+                  <h3 className="text-lg font-bold text-slate-900 group-hover:text-amber-600">
+                    {service.title}
+                  </h3>
+                  <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-6 text-slate-600">
+                    {service.description}
+                  </p>
+                  <div className="mt-auto flex items-center justify-between gap-3 pt-4">
+                    <p className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 ring-inset">
+                      {service.rate}
+                    </p>
+                    <span className="text-xs font-semibold text-slate-500 transition-colors group-hover:text-amber-600">
+                      Se ydelsen →
+                    </span>
+                  </div>
+                </div>
+              </Link>
             ))}
           </div>
           <div className="mt-10 text-center">
@@ -219,30 +223,6 @@ export default async function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* Recent work */}
-      {recent.length > 0 ? (
-        <section className="bg-slate-50 py-20 sm:py-24">
-          <div className="container-x">
-            <SectionHeading
-              eyebrow="Tidligere arbejde"
-              title="Stolt af hvert resultat"
-              description="Et udvalg af de nyeste projekter fra kvarteret."
-            />
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {recent.map((item) => (
-                <ProjectCard key={item.id} item={item} />
-              ))}
-            </div>
-            <div className="mt-10 text-center">
-              <Link href="/gallery" className="btn btn-outline">
-                Se hele galleriet
-                <ArrowRightIcon className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
-        </section>
-      ) : null}
 
       <div className="pt-20 sm:pt-24">
         <CtaBanner site={site} />

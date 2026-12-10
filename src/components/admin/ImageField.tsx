@@ -20,6 +20,7 @@ export default function ImageField({
   positionName,
   positionValue,
   mediaFiles,
+  compact = false,
 }: {
   name: string;
   label: string;
@@ -27,6 +28,7 @@ export default function ImageField({
   positionName?: string;
   positionValue?: string;
   mediaFiles?: { path: string; filename: string }[];
+  compact?: boolean;
 }) {
   const posName = positionName || `${name}Position`;
   const [path, setPath] = useState(value);
@@ -65,18 +67,24 @@ export default function ImageField({
     <div>
       <span className="label">{label}</span>
       <input type="hidden" name={name} value={path} />
-      <input type="hidden" name={posName} value={posString} />
+      {!compact ? <input type="hidden" name={posName} value={posString} /> : null}
 
       {path ? (
         <div
           ref={boxRef}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerLeave={() => setDragging(false)}
-          className="relative mb-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 select-none touch-none"
-          style={{ aspectRatio: name === "heroImage" ? "4 / 3" : "4 / 5", maxHeight: 360 }}
-          title="Træk i billedet for at placere motivet"
+          onPointerDown={compact ? undefined : onPointerDown}
+          onPointerMove={compact ? undefined : onPointerMove}
+          onPointerUp={compact ? undefined : onPointerUp}
+          onPointerLeave={compact ? undefined : () => setDragging(false)}
+          className={`relative mb-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 ${
+            compact ? "aspect-[4/3] w-40" : "select-none touch-none"
+          }`}
+          style={
+            compact
+              ? undefined
+              : { aspectRatio: name === "heroImage" ? "4 / 3" : "4 / 5", maxHeight: 360 }
+          }
+          title={compact ? undefined : "Træk i billedet for at placere motivet"}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -86,23 +94,30 @@ export default function ImageField({
             style={{ objectPosition: posString }}
             draggable={false}
           />
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-black/45 px-2 py-1 text-[10px] font-medium text-white opacity-0 group-hover:opacity-100">
-              Træk for at flytte
-            </span>
-          </div>
-          {/* kryds */}
-          <div
-            className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
-            style={{ left: `${pos[0]}%`, top: `${pos[1]}%` }}
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-3 py-2">
-            <p className="text-[11px] font-medium text-white">Træk i billedet — motivet placeres ved krydset</p>
-          </div>
+          {!compact ? (
+            <>
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="rounded-full bg-black/45 px-2 py-1 text-[10px] font-medium text-white opacity-0 group-hover:opacity-100">
+                  Træk for at flytte
+                </span>
+              </div>
+              <div
+                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
+                style={{ left: `${pos[0]}%`, top: `${pos[1]}%` }}
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-3 py-2">
+                <p className="text-[11px] font-medium text-white">Træk i billedet — motivet placeres ved krydset</p>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : compact ? (
+        <div className="mb-3 flex aspect-[4/3] w-40 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-slate-300">
+          <ImageIcon className="h-8 w-8" />
         </div>
       ) : null}
 
-      {path ? (
+      {!compact && path ? (
         <div className="mb-3 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
           <label className="flex items-center gap-3 text-xs">
             <span className="w-14 shrink-0 font-medium text-slate-600">Vandret</span>
@@ -157,6 +172,15 @@ export default function ImageField({
             {showPicker ? "Luk bibliotek" : "Vælg fra Mediebibliotek"}
           </button>
         ) : null}
+        {compact && path ? (
+          <button
+            type="button"
+            onClick={() => setPath("")}
+            className="text-xs font-medium text-red-600 hover:text-red-700"
+          >
+            Fjern billede
+          </button>
+        ) : null}
         {path ? (
           <span className="truncate text-xs text-slate-400" title={path}>
             {path}
@@ -204,7 +228,8 @@ export default function ImageField({
         }}
       />
       <p className="mt-1.5 flex items-center gap-1 text-xs text-slate-400">
-        <ImageIcon className="h-3 w-3" /> JPG, PNG, WebP eller GIF · op til 6 MB — træk i billedet inden du gemmer
+        <ImageIcon className="h-3 w-3" /> JPG, PNG, WebP eller GIF · op til 6 MB
+        {compact ? "" : " — træk i billedet inden du gemmer"}
       </p>
     </div>
   );

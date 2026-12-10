@@ -1,6 +1,6 @@
 import { promises as fsp } from "fs";
 import path from "path";
-import { loadGallery, loadSite } from "./db";
+import { loadServices, loadSite } from "./db";
 
 const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
@@ -46,9 +46,12 @@ export async function getUsedPaths(): Promise<Set<string>> {
     }
   } catch {}
   try {
-    const gallery = await loadGallery();
-    for (const item of gallery) {
-      for (const p of item.images || []) {
+    const services = await loadServices();
+    for (const service of services) {
+      if (typeof service.image === "string" && service.image.startsWith("/uploads/")) {
+        used.add(service.image);
+      }
+      for (const p of service.gallery || []) {
         if (typeof p === "string" && p.startsWith("/uploads/")) used.add(p);
       }
     }

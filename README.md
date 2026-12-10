@@ -49,9 +49,8 @@ From the dashboard the owner can:
 
 | Section | What it controls |
 |---|---|
-| **Ydelser** | Add, edit, reorder, or delete services and their prices |
-| **Galleri** | Create projects with up to 5 images **from the Media Library** — pick existing images, not direct upload. Edit title/category/description, add/remove images per project (`src/components/admin/MediaPicker.tsx`, `src/app/admin/actions.ts` `addGalleryItemFromMedia`) |
-| **Medier** | Central media library (`src/lib/media.ts`, `src/app/admin/(dashboard)/media/page.tsx`): bulk upload up to 20, list all `public/uploads/*` with *I brug / Forældreløs* detection (checks `site.heroImage`/`aboutImage` + all gallery images), copy path, delete single, **Slet alle forældreløse** — keeps `data/` references clean |
+| **Ydelser** | Add, edit, reorder, or delete services, prices, a main image and a gallery of up to 12 completed-work images. Each service gets its own page at `/services/[id]` |
+| **Medier** | Central media library (`src/lib/media.ts`, `src/app/admin/(dashboard)/media/page.tsx`): bulk upload up to 20, list all `public/uploads/*` with *I brug / Forældreløs* detection (checks `site.heroImage`/`aboutImage` and every service's main image and gallery), copy path, delete single, **Slet alle forældreløse** — keeps `data/` references clean |
 | **Indstillinger** | Business name & tagline, phone/email, service area, hours, hero text + image (with drag + sliders for `objectPosition` → `heroImagePosition` `src/components/admin/ImageField.tsx`), about story + photo (same position control), **Forside — "Hvorfor vælge os"** (`homeWhyTitle` + `homeWhyBullets` one per line — replaces the hardcoded trust-bar title "Professionel og omhyggelig" + 4 green bullets `src/app/(site)/page.tsx:186`), stats, bottom CTA |
 | **Beskeder** | Read, mark read/unread, delete contact-form submissions — marking updates the `Ejer-login` badge immediately (`POST /api/unread` polling + `revalidatePath("/", "layout")`) |
 | **Backup** | One-click download of all data + images as `mlh-sevi-backup-YYYY-MM-DD.zip` via `GET /api/backup` (`jszip` `src/app/api/backup/route.ts`) — contains `data/*.json` + `uploads/*` + `README.txt`, requires login (`401` otherwise), linked from Admin → Backup |
@@ -82,7 +81,7 @@ Changing the `.env` file requires `pm2 restart`. The file-based ejer code overri
 
 ## How data is stored
 
-* Site content lives in human-readable JSON files inside `data/` (`site.json`, `services.json`, `gallery.json`, `messages.json`, `password.json` if ejer code changed). Back these up to back up the whole site — or use **Admin → Backup** to get a ready-made zip.
+* Site content lives in human-readable JSON files inside `data/` (`site.json`, `services.json`, `messages.json`, `password.json` if ejer code changed). Back these up to back up the whole site — or use **Admin → Backup** to get a ready-made zip.
 * Uploaded images are saved to `public/uploads/` (served at `/uploads/*` via `src/app/uploads/[...path]/route.ts:1` **and** the static `public/` folder — works behind any Nginx/HAProxy that might otherwise bypass Next).
 * Orphan detection (`src/lib/media.ts:27` `getUsedPaths()`) finds files in `public/uploads` not referenced in `data/` — shown as *Forældreløs* in Medier.
 * Placeholder artwork lives in `public/images/` (safe to keep; the admin uploads simply override what's shown).
@@ -94,5 +93,5 @@ Changing the `.env` file requires `pm2 restart`. The file-based ejer code overri
 * Server Actions for all admin mutations
 * HMAC-signed session cookie (`src/lib/auth.ts` — `Secure` is HAProxy-aware via `X-Forwarded-Proto`, `7-day` expiry)
 * `jszip` for backup zips, `nanoid`-free `crypto.randomUUID` for IDs
-* Zero database — JSON + filesystem, `flock`-safe via `fs` + atomic `tmp→rename` in `src/lib/db.ts`
+* Zero database — JSON + filesystem with atomic `tmp→rename` writes in `src/lib/db.ts`
 * `Strict-Transport-Security` + `X-Frame-Options` etc. in `next.config.ts`, `HSTS 63072000; includeSubDomains; preload`

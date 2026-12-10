@@ -1,4 +1,4 @@
-import type { SiteSettings, Service, GalleryItem } from "./types";
+import type { SiteSettings, Service } from "./types";
 
 export const DEFAULT_SETTINGS: SiteSettings = {
   businessName: "Summit Håndværkerservice",
@@ -37,6 +37,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Knirkende døre, klemmende vinduer, revnet fugemasse og løbende toiletcisterner – de små problemer, der vokser, hvis man ignorerer dem. Løst hurtigt og korrekt.",
     rate: "fra 349 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-plumbing",
@@ -45,6 +47,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Udskiftning af haner og toiletsæt, utætte rør under vasken, ny affaldskværn – og lukning af den ene ventil, som ingen kan finde.",
     rate: "fra 399 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-electrical",
@@ -53,6 +57,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Loftlamper, loftventilatorer, dimmere, reparation af stikkontakter og montering af ringeklokker. Små el-opgaver udført sikkert og efter forskrifterne.",
     rate: "fra 399 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-carpentry",
@@ -61,6 +67,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Hylder efter mål, loftsliste, gulvlister, udskiftning af rådne trædele og finlistearbejde med tætte samlinger og skarpe linjer.",
     rate: "fra 449 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-painting",
@@ -69,6 +77,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Reparation af huller, matchning af struktur, fjernelse af vandskjolder og skarpe malepudsninger, der smelter usynligt sammen med de eksisterende vægge.",
     rate: "fra 499 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-tv-mounting",
@@ -77,6 +87,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Tv i alle størrelser monteret sikkert i regler, kabler skjult og beslag vateret. Også spejle, kunstværker, hylder og gardinskinner.",
     rate: "fra 395 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-assembly",
@@ -85,6 +97,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Fladpakkemøbler, babysenge, grillafl, legeredskaber og træningsudstyr monteret – uden den berømte overskydende pose skruer.",
     rate: "fra 295 kr.",
+    image: "",
+    gallery: [],
   },
   {
     id: "svc-deck-fence",
@@ -93,81 +107,8 @@ export const DEFAULT_SERVICES: Service[] = [
     description:
       "Udskiftning af skæve brædder, stramning af løse gelændere, justering af porte, højtryksrensning og bejdse – så dine udendørsarealer forbliver sikre og flotte.",
     rate: "tilbud efter besigtigelse",
-  },
-];
-
-export const DEFAULT_GALLERY: GalleryItem[] = [
-  {
-    id: "gal-backsplash",
-    images: ["/images/gallery/kitchen-backsplash.svg"],
-    title: "Køkkenvæg med metrofliser",
-    description:
-      "Metrofliser monteret i løbet af en weekend – laserrettede rækker, forseglet fuge og stikkontakter flyttet i niveau med den nye overflade.",
-    category: "Indendørs",
-    addedAt: "2026-07-12T09:00:00.000Z",
-  },
-  {
-    id: "gal-deck",
-    images: ["/images/gallery/deck-restoration.svg"],
-    title: "Renovering af terrasse",
-    description:
-      "Elleve skæve brædder udskiftet, gelændere strammet, hele terrassen slebet og bejdset. Som ny til grillsommeren.",
-    category: "Udendørs",
-    addedAt: "2026-06-28T09:00:00.000Z",
-  },
-  {
-    id: "gal-faucet",
-    images: ["/images/gallery/bathroom-faucet.svg"],
-    title: "Ny hane på badeværelset",
-    description:
-      "Gammeldags blandingsbatteri udskiftet med en moderne pull-down-hane i børstet stål. Nye tilløb og ingen dryp – garanteret.",
-    category: "VVS",
-    addedAt: "2026-06-14T09:00:00.000Z",
-  },
-  {
-    id: "gal-lighting",
-    images: ["/images/gallery/basement-lighting.svg"],
-    title: "Ny belysning i kælderen",
-    description:
-      "Fire standardpærer udskiftet med indbyggede LED-spots. Samme kontakt, tre gange så meget lys, halvt så meget strøm.",
-    category: "El",
-    addedAt: "2026-05-30T09:00:00.000Z",
-  },
-  {
-    id: "gal-paint",
-    images: ["/images/gallery/living-room-paint.svg"],
-    title: "Maleopfriskning af stuen",
-    description:
-      "Vægge spartlet, slebet og malet i varm hvid. Skarpe kanter malet i hånden – ingen kanter efter malertapen.",
-    category: "Maling",
-    addedAt: "2026-05-16T09:00:00.000Z",
-  },
-  {
-    id: "gal-closet",
-    images: ["/images/gallery/closet-shelving.svg"],
-    title: "Garderobehylder efter mål",
-    description:
-      "Garderobsystem fra gulv til loft i krydsfiner med justerbare hylder. Fordoblede opbevaringspladsen i et lille soveværelse.",
-    category: "Snedker",
-    addedAt: "2026-04-25T09:00:00.000Z",
-  },
-  {
-    id: "gal-door",
-    images: ["/images/gallery/front-door.svg"],
-    title: "Renovering af hoveddør",
-    description:
-      "Solbleget hoveddør afrenset, slebet, bejdset og forseglet med UV-beskyttelse. Beslag poleret og lås justeret.",
-    category: "Udendørs",
-    addedAt: "2026-04-10T09:00:00.000Z",
-  },
-  {
-    id: "gal-ceiling-fan",
-    images: ["/images/gallery/ceiling-fan.svg"],
-    title: "Montering af loftventilator",
-    description:
-      "Loftbeslag monteret, vinger balanceret og fjernbetjeningsmodtager skjult i kuplen. Uden slingren og næsten lydløs.",
-    category: "El",
-    addedAt: "2026-03-22T09:00:00.000Z",
+    image: "",
+    gallery: [],
   },
 ];
 

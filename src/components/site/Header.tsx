@@ -8,7 +8,6 @@ import { MenuIcon, PhoneIcon, WrenchIcon, XIcon } from "@/components/icons";
 const LINKS = [
   { href: "/", label: "Forside" },
   { href: "/services", label: "Ydelser" },
-  { href: "/gallery", label: "Galleri" },
   { href: "/about", label: "Om mig" },
   { href: "/contact", label: "Kontakt" },
 ];

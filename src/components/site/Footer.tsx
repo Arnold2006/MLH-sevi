@@ -34,7 +34,6 @@ export default function Footer({ site, unreadCount = 0 }: { site: SiteSettings; 
             {[
               { href: "/", label: "Forside" },
               { href: "/services", label: "Ydelser" },
-              { href: "/gallery", label: "Tidligere arbejde" },
               { href: "/about", label: "Om mig" },
               { href: "/contact", label: "Kontakt" },
             ].map((l) => (

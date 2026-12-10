@@ -3,7 +3,7 @@ import path from "path";
 import PageHeader from "@/components/admin/PageHeader";
 import { DownloadIcon } from "@/components/icons";
 import { listMediaFiles } from "@/lib/media";
-import { loadGallery, loadSite } from "@/lib/db";
+import { loadSite } from "@/lib/db";
 
 export default async function AdminBackupPage() {
   const dataDir = path.join(process.cwd(), "data");
@@ -13,11 +13,6 @@ export default async function AdminBackupPage() {
     dataCount = names.filter((n) => n.endsWith(".json")).length;
   } catch {}
   const media = await listMediaFiles().catch(() => []);
-  let galleryCount = 0;
-  try {
-    const g = await loadGallery();
-    galleryCount = g.length;
-  } catch {}
   let siteName = "";
   try {
     const s = await loadSite();
@@ -33,14 +28,14 @@ export default async function AdminBackupPage() {
       <div className="card p-6">
         <h2 className="text-lg font-bold text-slate-900">Indhold i backuppen</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Zippen indeholder <code>data/</code> (indstillinger, ydelser, galleri, beskeder, adgangskode) og <code>uploads/</code> (alle billeder). For {siteName || "siden"} er det pt. {dataCount} JSON-filer, {media.length} billeder i Mediebiblioteket og {galleryCount} galleri-projekter.
+          Zippen indeholder <code>data/</code> (indstillinger, ydelser, beskeder, adgangskode) og <code>uploads/</code> (alle billeder). For {siteName || "siden"} er det pt. {dataCount} JSON-filer og {media.length} billeder i Mediebiblioteket.
         </p>
         <ul className="mt-4 list-disc pl-5 text-sm text-slate-600">
           <li>
             <code>data/site.json</code> — virksomhedsoplysninger, forsider, positioner, bullets
           </li>
           <li>
-            <code>data/*.json</code> — ydelser, galleri, beskeder, password-hash
+            <code>data/*.json</code> — ydelser, beskeder, password-hash
           </li>
           <li>
             <code>uploads/*</code> — alle uploadede billeder

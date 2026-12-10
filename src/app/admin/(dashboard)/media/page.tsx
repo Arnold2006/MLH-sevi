@@ -8,7 +8,7 @@ export default async function AdminMediaPage() {
     <>
       <PageHeader
         title="Mediebibliotek"
-        description="Upload én gang, brug overalt. Forældreløse filer er billeder i public/uploads som ikke bruges i galleri eller indstillinger — dem kan du slette med ét klik."
+        description="Upload én gang, brug overalt. Forældreløse filer er billeder i public/uploads som ikke bruges i indstillingerne eller på en ydelse — dem kan du slette med ét klik."
       />
       <MediaManagerClient files={files} />
     </>

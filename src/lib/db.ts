@@ -1,11 +1,10 @@
 import { promises as fsp } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import type { SiteSettings, Service, GalleryItem, ContactMessage } from "./types";
+import type { SiteSettings, Service, ContactMessage } from "./types";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SERVICES,
-  DEFAULT_GALLERY,
   defaultMessages,
 } from "./seed";
 
@@ -57,39 +56,23 @@ export async function saveSite(settings: SiteSettings) {
 }
 
 export async function loadServices(): Promise<Service[]> {
-  const list = await load<Service[]>("services.json", DEFAULT_SERVICES);
-  return [...list].sort((a, b) => a.order - b.order);
+  const list = await load<Partial<Service>[]>("services.json", DEFAULT_SERVICES);
+  return list
+    .map(
+      (s) =>
+        ({
+          ...s,
+          image: typeof s.image === "string" ? s.image : "",
+          gallery: Array.isArray(s.gallery)
+            ? s.gallery.filter((p): p is string => typeof p === "string")
+            : [],
+        }) as Service
+    )
+    .sort((a, b) => a.order - b.order);
 }
 
 export async function saveServices(list: Service[]) {
   await save("services.json", list.map((s, i) => ({ ...s, order: i + 1 })));
-}
-
-type StoredGalleryItem = Omit<GalleryItem, "images"> & {
-  images?: string[];
-  image?: string;
-};
-
-export async function loadGallery(): Promise<GalleryItem[]> {
-  const list = await load<StoredGalleryItem[]>("gallery.json", DEFAULT_GALLERY);
-  const normalized = (Array.isArray(list) ? list : [])
-    .map((it) => {
-      const images =
-        Array.isArray(it.images) && it.images.length > 0
-          ? it.images.filter((p): p is string => typeof p === "string")
-          : typeof it.image === "string" && it.image
-            ? [it.image]
-            : [];
-      return { ...it, images } as GalleryItem;
-    })
-    .filter((it) => it.images.length > 0);
-  return normalized.sort(
-    (a, b) => new Date(b.addedAt).getTime() - new Date(a.addedAt).getTime()
-  );
-}
-
-export async function saveGallery(list: GalleryItem[]) {
-  await save("gallery.json", list);
 }
 
 export async function loadMessages(): Promise<ContactMessage[]> {

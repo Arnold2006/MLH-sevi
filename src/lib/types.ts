@@ -28,15 +28,8 @@ export interface Service {
   title: string;
   description: string;
   rate: string;
-}
-
-export interface GalleryItem {
-  id: string;
-  images: string[];
-  title: string;
-  description: string;
-  category: string;
-  addedAt: string;
+  image: string;
+  gallery: string[];
 }
 
 export interface ContactMessage {

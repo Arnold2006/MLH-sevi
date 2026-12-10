@@ -4,18 +4,24 @@ import {
   upsertService,
 } from "../../actions";
 import { loadServices } from "@/lib/db";
+import { listMediaWithStatus } from "@/lib/media";
 import PageHeader from "@/components/admin/PageHeader";
 import ConfirmButton from "@/components/admin/ConfirmButton";
+import ImageField from "@/components/admin/ImageField";
+import ServiceGalleryField from "@/components/admin/ServiceGalleryField";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 
 export default async function AdminServicesPage() {
-  const services = await loadServices();
+  const [services, mediaFiles] = await Promise.all([
+    loadServices(),
+    listMediaWithStatus(),
+  ]);
 
   return (
     <>
       <PageHeader
         title="Ydelser"
-        description="Det, du tilbyder – i samme rækkefølge, som besøgende ser det. Brug pilene til at ændre rækkefølgen."
+        description="Det, du tilbyder – i samme rækkefølge, som besøgende ser det. Vælg et billede til hver ydelse; det vises øverst i kortet på Ydelser-siden og på forsiden."
       />
 
       <div className="space-y-4">
@@ -52,6 +58,18 @@ export default async function AdminServicesPage() {
                   className="input resize-y"
                 />
               </div>
+              <ImageField
+                name="image"
+                label="Billede til ydelsen"
+                value={service.image}
+                mediaFiles={mediaFiles}
+                compact
+              />
+              <ServiceGalleryField
+                key={service.gallery.join("|")}
+                images={service.gallery}
+                mediaFiles={mediaFiles}
+              />
             </form>
 
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
@@ -106,7 +124,7 @@ export default async function AdminServicesPage() {
         <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
           <PlusIcon className="h-5 w-5 text-amber-600" /> Tilføj en ny ydelse
         </h2>
-        <form action={upsertService} className="mt-4 space-y-4">
+        <form key={services.length} action={upsertService} className="mt-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
             <div>
               <label className="label">Ydelsens navn *</label>
@@ -126,6 +144,14 @@ export default async function AdminServicesPage() {
               placeholder="En eller to korte sætninger, der beskriver opgaven."
             />
           </div>
+          <ImageField
+            name="image"
+            label="Billede til ydelsen"
+            value=""
+            mediaFiles={mediaFiles}
+            compact
+          />
+          <ServiceGalleryField images={[]} mediaFiles={mediaFiles} />
           <button type="submit" className="btn btn-primary btn-sm">
             Tilføj ydelse
           </button>
