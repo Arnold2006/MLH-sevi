@@ -4,6 +4,11 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { MediaFolder, MediaPickerFile } from "@/lib/types";
+import {
+  buildMediaUploadFormData,
+  filesFromInput,
+  postMediaUpload,
+} from "@/lib/media-upload-client";
 import { UploadIcon, XIcon } from "@/components/icons";
 import FolderSelect from "./FolderSelect";
 import MediaPicker from "./MediaPicker";
@@ -123,33 +128,19 @@ export default function MediaPickerModal({
     e.preventDefault();
     if (uploading) return;
     const input = formRef.current?.querySelector<HTMLInputElement>('input[type="file"]');
-    const chosen = input?.files ? Array.from(input.files) : [];
+    const chosen = filesFromInput(input);
     if (chosen.length === 0) {
       setUploadError("Vælg mindst ét billede.");
       return;
     }
-    const fd = new FormData();
-    for (const f of chosen) fd.append("files", f);
-    if (activeUploadFolderId) fd.append("folderId", activeUploadFolderId);
+    const fd = buildMediaUploadFormData(chosen, activeUploadFolderId);
     setUploadError(null);
     setUploadNotice(null);
 
     startUpload(async () => {
       try {
-        const resp = await fetch("/api/admin/media/upload", {
-          method: "POST",
-          body: fd,
-        });
-        let res: {
-          ok?: boolean;
-          error?: string;
-          uploaded?: number;
-          paths?: string[];
-        } = {};
-        try {
-          res = (await resp.json()) as typeof res;
-        } catch {}
-        if (!resp.ok || res.error) {
+        const { ok, data: res } = await postMediaUpload(fd);
+        if (!ok) {
           setUploadError(res.error || "Upload mislykkedes. Tjek forbindelsen og prøv igen.");
           return;
         }

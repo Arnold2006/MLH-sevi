@@ -1,9 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { loadMessages, saveMessages, uid, withDataLock } from "@/lib/db";
+import { loadMessages, saveMessages, uid } from "@/lib/db";
+import { withDataLock } from "@/lib/data-lock";
 import { checkContactThrottle, registerContactHit } from "@/lib/contact-throttle";
 import { getClientIp } from "@/lib/client-ip";
+import { revalidateMessageViews } from "@/lib/revalidate";
 
 export interface ContactFormState {
   ok: boolean;
@@ -102,7 +103,6 @@ export async function submitContact(
     });
     await saveMessages(messages);
   });
-  revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateMessageViews();
   return { ok: true };
 }

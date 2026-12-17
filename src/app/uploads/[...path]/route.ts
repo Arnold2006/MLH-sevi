@@ -1,10 +1,9 @@
 import { promises as fsp } from "fs";
 import path from "path";
 import { IMAGE_FILENAME_RE } from "@/lib/image-variants";
+import { UPLOADS_DIR } from "@/lib/paths";
 
 export const dynamic = "force-dynamic";
-
-const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
 const MIME_BY_EXT: Record<string, string> = {
   jpg: "image/jpeg",

@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { saveSettings, type SaveState } from "@/app/admin/actions";
-import type { MediaFolder, MediaPickerFile } from "@/lib/types";
+import type { MediaFolder, MediaPickerFile, SiteSettings } from "@/lib/types";
 import ImageField from "./ImageField";
 import SaveButton from "./SaveButton";
 
@@ -32,7 +32,7 @@ export default function SettingsForm({
   folders,
   heroAspect,
 }: {
-  site: import("@/lib/types").SiteSettings;
+  site: SiteSettings;
   mediaFiles: MediaPickerFile[];
   folders: MediaFolder[];
   heroAspect?: number | null;

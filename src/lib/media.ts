@@ -2,9 +2,9 @@ import { promises as fsp } from "fs";
 import path from "path";
 import { loadMediaLibrary, loadServices, loadSite } from "./db";
 import { IMAGE_FILENAME_RE, isImageVariantFilename } from "./image-variants";
+import { UPLOADS_DIR } from "./paths";
 import type { MediaFolder, MediaItem, MediaLibrary } from "./types";
 
-const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 const EMPTY_LIBRARY: MediaLibrary = { folders: [], assignments: {} };
 
 export type MediaFile = Omit<MediaItem, "used">;
@@ -71,15 +71,11 @@ export async function getUsedPaths(): Promise<Set<string>> {
   return used;
 }
 
-export async function listMediaWithStatus(): Promise<MediaItem[]> {
-  const [snapshot, used] = await Promise.all([
-    readMediaSnapshot(),
-    getUsedPaths(),
-  ]);
-  return snapshot.files.map((f) => ({ ...f, used: used.has(f.path) }));
+function attachUsage(files: MediaFile[], used: Set<string>): MediaItem[] {
+  return files.map((f) => ({ ...f, used: used.has(f.path) }));
 }
 
-export async function listMediaWithStatusAndFolders(): Promise<{
+async function readMediaWithUsage(): Promise<{
   files: MediaItem[];
   folders: MediaFolder[];
 }> {
@@ -88,7 +84,18 @@ export async function listMediaWithStatusAndFolders(): Promise<{
     getUsedPaths(),
   ]);
   return {
-    files: snapshot.files.map((f) => ({ ...f, used: used.has(f.path) })),
+    files: attachUsage(snapshot.files, used),
     folders: snapshot.folders,
   };
+}
+
+export async function listMediaWithStatus(): Promise<MediaItem[]> {
+  return (await readMediaWithUsage()).files;
+}
+
+export async function listMediaWithStatusAndFolders(): Promise<{
+  files: MediaItem[];
+  folders: MediaFolder[];
+}> {
+  return readMediaWithUsage();
 }

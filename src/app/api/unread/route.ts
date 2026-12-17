@@ -1,5 +1,5 @@
 import { isLoggedIn } from "@/lib/auth";
-import { loadMessages } from "@/lib/db";
+import { countUnreadMessages, loadMessages } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export async function GET() {
       return Response.json({ count: 0 }, { headers });
     }
     const messages = await loadMessages();
-    const count = messages.filter((m) => !m.read).length;
+    const count = countUnreadMessages(messages);
     return Response.json({ count }, { headers });
   } catch {
     return Response.json({ count: 0 }, { headers });

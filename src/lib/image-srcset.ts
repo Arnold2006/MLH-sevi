@@ -2,12 +2,11 @@ import { promises as fsp } from "fs";
 import path from "path";
 import sharp from "sharp";
 import {
+  IMAGE_FILENAME_RE,
   IMAGE_VARIANT_WIDTHS,
   imageVariantFilename,
-  splitImageFilename,
 } from "./image-variants";
-
-const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
+import { UPLOADS_DIR } from "./paths";
 
 type SizeCacheEntry = { mtimeMs: number; size: number; width: number; height: number };
 const sizeCache = new Map<string, SizeCacheEntry>();
@@ -34,14 +33,7 @@ async function getMainSize(
 function uploadFilename(src: string): string | null {
   if (!src.startsWith("/uploads/")) return null;
   const filename = src.slice("/uploads/".length);
-  if (
-    !filename ||
-    filename.includes("/") ||
-    filename.includes("\\") ||
-    !/^[\w.-]+$/.test(filename)
-  )
-    return null;
-  if (!splitImageFilename(filename)) return null;
+  if (!filename || !IMAGE_FILENAME_RE.test(filename)) return null;
   return filename;
 }
 

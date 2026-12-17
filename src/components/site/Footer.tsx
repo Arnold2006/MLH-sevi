@@ -7,6 +7,7 @@ import {
   PhoneIcon,
   WrenchIcon,
 } from "@/components/icons";
+import { SITE_LINKS, telHref } from "@/lib/links";
 import EjerLoginBadge from "./EjerLoginBadge";
 
 export default function Footer({ site, unreadCount = 0 }: { site: SiteSettings; unreadCount?: number }) {
@@ -31,12 +32,7 @@ export default function Footer({ site, unreadCount = 0 }: { site: SiteSettings; 
             Genveje
           </h3>
           <ul className="mt-4 space-y-2.5 text-sm">
-            {[
-              { href: "/", label: "Forside" },
-              { href: "/services", label: "Ydelser" },
-              { href: "/about", label: "Om mig" },
-              { href: "/contact", label: "Kontakt" },
-            ].map((l) => (
+            {SITE_LINKS.map((l) => (
               <li key={l.href}>
                 <Link href={l.href} className="hover:text-amber-400">
                   {l.label}
@@ -53,7 +49,7 @@ export default function Footer({ site, unreadCount = 0 }: { site: SiteSettings; 
           <ul className="mt-4 space-y-2.5 text-sm">
             <li className="flex items-center gap-2.5">
               <PhoneIcon className="h-4 w-4 shrink-0 text-amber-400" />
-              <a href={`tel:${site.phone.replace(/[^0-9+]/g, "")}`} className="hover:text-amber-400">
+              <a href={telHref(site.phone)} className="hover:text-amber-400">
                 Ring eller skriv: {site.phone}
               </a>
             </li>

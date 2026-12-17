@@ -1,19 +1,20 @@
-import { revalidatePath } from "next/cache";
 import { isLoggedIn } from "@/lib/auth";
 import { getClientIp } from "@/lib/client-ip";
+import {
+  MAX_IMAGE_UPLOAD_BYTES,
+  MAX_UPLOAD_FILES,
+} from "@/lib/constants";
+import { processMediaUpload } from "@/lib/media-upload";
+import { revalidateMediaViews } from "@/lib/revalidate";
 import {
   checkUploadThrottle,
   registerUploadHit,
 } from "@/lib/throttle-store";
-import {
-  MAX_UPLOAD_FILES,
-  processMediaUpload,
-} from "@/lib/media-upload";
 
 export const dynamic = "force-dynamic";
 
-const MAX_FILE_BYTES = 6 * 1024 * 1024;
-const MAX_TOTAL_BYTES = MAX_UPLOAD_FILES * MAX_FILE_BYTES + 2 * 1024 * 1024;
+const MAX_TOTAL_BYTES =
+  MAX_UPLOAD_FILES * MAX_IMAGE_UPLOAD_BYTES + 2 * 1024 * 1024;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -81,10 +82,6 @@ export async function POST(req: Request): Promise<Response> {
 
   const folderId = String(formData.get("folderId") ?? "").trim().slice(0, 80);
   const res = await processMediaUpload(files, folderId);
-  if (res.ok) {
-    revalidatePath("/admin/media", "page");
-    revalidatePath("/admin/services", "page");
-    revalidatePath("/admin/settings", "page");
-  }
+  if (res.ok) revalidateMediaViews();
   return json(res, res.ok ? 200 : 400);
 }

@@ -1,5 +1,6 @@
 import { deleteMessage, setMessageRead } from "../../actions";
-import { loadMessages } from "@/lib/db";
+import { countUnreadMessages, loadMessages } from "@/lib/db";
+import { telHref } from "@/lib/links";
 import PageHeader from "@/components/admin/PageHeader";
 import ConfirmButton from "@/components/admin/ConfirmButton";
 import { MailIcon, PhoneIcon, TrashIcon } from "@/components/icons";
@@ -16,7 +17,7 @@ function formatDate(iso: string): string {
 
 export default async function AdminMessagesPage() {
   const messages = await loadMessages();
-  const unread = messages.filter((m) => !m.read).length;
+  const unread = countUnreadMessages(messages);
 
   return (
     <>
@@ -76,7 +77,7 @@ export default async function AdminMessagesPage() {
                   {m.phone ? (
                     <p className="flex items-center gap-2 text-sm text-slate-600">
                       <PhoneIcon className="h-4 w-4 text-slate-400" />
-                      <a href={`tel:${m.phone.replace(/[^0-9+]/g, "")}`} className="hover:text-amber-600">
+                      <a href={telHref(m.phone)} className="hover:text-amber-600">
                         {m.phone}
                       </a>
                     </p>

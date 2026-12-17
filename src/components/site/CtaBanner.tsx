@@ -1,6 +1,7 @@
 ﻿import Link from "next/link";
 import type { SiteSettings } from "@/lib/types";
 import { PhoneIcon } from "@/components/icons";
+import { telHref } from "@/lib/links";
 
 export default function CtaBanner({ site }: { site: SiteSettings }) {
   return (
@@ -18,7 +19,7 @@ export default function CtaBanner({ site }: { site: SiteSettings }) {
         </p>
         <div className="relative mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <a
-            href={`tel:${site.phone.replace(/[^0-9+]/g, "")}`}
+            href={telHref(site.phone)}
             className="btn btn-primary"
           >
             <PhoneIcon className="h-4 w-4" /> Ring {site.phone}

@@ -4,16 +4,14 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteOrphanMedia } from "@/app/admin/actions";
 import { TrashIcon, UploadIcon } from "@/components/icons";
+import {
+  buildMediaUploadFormData,
+  filesFromInput,
+  postMediaUpload,
+} from "@/lib/media-upload-client";
 import type { MediaFolder } from "@/lib/types";
 import ConfirmButton from "./ConfirmButton";
 import FolderSelect from "./FolderSelect";
-
-interface UploadResponse {
-  ok?: boolean;
-  error?: string;
-  uploaded?: number;
-  paths?: string[];
-}
 
 export default function MediaUploadCard({
   folders,
@@ -41,27 +39,20 @@ export default function MediaUploadCard({
     const form = formRef.current;
     if (!form) return;
     const input = form.querySelector<HTMLInputElement>('input[type="file"]');
-    const chosen = input?.files ? Array.from(input.files) : [];
+    const chosen = filesFromInput(input);
     if (chosen.length === 0) {
       setError("Vælg mindst ét billede.");
       setNotice(null);
       return;
     }
-    const fd = new FormData(form);
+    const fd = buildMediaUploadFormData(chosen, activeUploadFolderId);
     setError(null);
     setNotice(null);
 
     startUpload(async () => {
       try {
-        const res = await fetch("/api/admin/media/upload", {
-          method: "POST",
-          body: fd,
-        });
-        let data: UploadResponse = {};
-        try {
-          data = (await res.json()) as UploadResponse;
-        } catch {}
-        if (!res.ok || data.error) {
+        const { ok, data } = await postMediaUpload(fd);
+        if (!ok) {
           setError(data.error || "Upload mislykkedes. Prøv igen.");
           return;
         }

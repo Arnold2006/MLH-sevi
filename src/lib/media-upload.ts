@@ -1,4 +1,5 @@
 import { loadMediaLibrary } from "./db";
+import { MAX_UPLOAD_FILES } from "./constants";
 import { setPathsFolder } from "./media-folders";
 import { deleteStoredImage, saveUpload } from "./storage";
 
@@ -8,8 +9,6 @@ export interface MediaState {
   uploaded?: number;
   paths?: string[];
 }
-
-export const MAX_UPLOAD_FILES = 20;
 
 async function rollback(paths: string[]): Promise<void> {
   await Promise.all(

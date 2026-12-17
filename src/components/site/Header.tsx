@@ -4,13 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { MenuIcon, PhoneIcon, WrenchIcon, XIcon } from "@/components/icons";
-
-const LINKS = [
-  { href: "/", label: "Forside" },
-  { href: "/services", label: "Ydelser" },
-  { href: "/about", label: "Om mig" },
-  { href: "/contact", label: "Kontakt" },
-];
+import { SITE_LINKS, telHref } from "@/lib/links";
 
 export default function Header({
   businessName,
@@ -39,7 +33,7 @@ export default function Header({
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex">
-          {LINKS.map((link) => {
+          {SITE_LINKS.map((link) => {
             const active =
               link.href === "/"
                 ? pathname === "/"
@@ -61,7 +55,7 @@ export default function Header({
         </nav>
 
         <div className="flex items-center gap-2">
-          <a href={`tel:${phone.replace(/[^0-9+]/g, "")}`} className="btn btn-primary btn-sm hidden sm:inline-flex">
+          <a href={telHref(phone)} className="btn btn-primary btn-sm hidden sm:inline-flex">
             <PhoneIcon className="h-3.5 w-3.5" />
             {phone}
           </a>
@@ -84,7 +78,7 @@ export default function Header({
       {open ? (
         <nav className="border-t border-slate-200 bg-white md:hidden">
           <div className="container-x flex flex-col py-3">
-            {LINKS.map((link) => (
+            {SITE_LINKS.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
@@ -99,7 +93,7 @@ export default function Header({
               </Link>
             ))}
             <a
-              href={`tel:${phone.replace(/[^0-9+]/g, "")}`}
+              href={telHref(phone)}
               className="btn btn-primary mt-2 sm:hidden"
             >
               <PhoneIcon className="h-4 w-4" /> Ring {phone}

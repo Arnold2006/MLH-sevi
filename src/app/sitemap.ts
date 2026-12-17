@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
 import { loadServices } from "@/lib/db";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+import { SITE_URL } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +10,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     ...routes.map((route) => ({
-      url: `${siteUrl}${route}`,
+      url: `${SITE_URL}${route}`,
       lastModified: new Date(),
     })),
     ...services.map((service) => ({
-      url: `${siteUrl}/services/${service.id}`,
+      url: `${SITE_URL}/services/${service.id}`,
       lastModified: new Date(),
     })),
   ];

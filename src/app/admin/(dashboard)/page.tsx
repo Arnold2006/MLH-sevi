@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { loadMessages, loadServices } from "@/lib/db";
+import { countUnreadMessages, loadMessages, loadServices } from "@/lib/db";
 import PageHeader from "@/components/admin/PageHeader";
 import {
   ArrowRightIcon,
@@ -12,7 +12,7 @@ export default async function AdminOverviewPage() {
     loadServices(),
     loadMessages(),
   ]);
-  const unread = messages.filter((m) => !m.read).length;
+  const unread = countUnreadMessages(messages);
 
   const stats = [
     {

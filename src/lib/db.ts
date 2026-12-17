@@ -14,11 +14,14 @@ import {
   defaultMessages,
 } from "./seed";
 import { writeFileAtomic } from "./atomic-write";
-
-const DATA_DIR = path.join(process.cwd(), "data");
+import { DATA_DIR } from "./paths";
 
 async function ensureDataDir() {
   await fsp.mkdir(DATA_DIR, { recursive: true });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 async function load<T>(name: string, fallback: T): Promise<T> {
@@ -55,36 +58,13 @@ async function save<T>(name: string, value: T): Promise<void> {
   });
 }
 
-const dataLocks = new Map<string, Promise<void>>();
-
-/**
- * Serialiserer læs-ændr-skriv for én datafil i denne proces, så samtidige
- * handlinger ikke overskriver hinandens ændringer.
- */
-export function withDataLock<T>(
-  name: string,
-  fn: () => Promise<T>
-): Promise<T> {
-  const previous = dataLocks.get(name) ?? Promise.resolve();
-  const run = previous.then(fn, fn);
-  const tail = run.then(
-    () => undefined,
-    () => undefined
-  );
-  dataLocks.set(name, tail);
-  tail.finally(() => {
-    if (dataLocks.get(name) === tail) dataLocks.delete(name);
-  });
-  return run;
-}
-
 export function uid(): string {
   return randomUUID();
 }
 
 export async function loadSite(): Promise<SiteSettings> {
   const stored = await load<unknown>("site.json", {});
-  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+  if (!isRecord(stored)) {
     throw new Error("site.json har ugyldigt format.");
   }
   return { ...DEFAULT_SETTINGS, ...(stored as Partial<SiteSettings>) };
@@ -101,7 +81,7 @@ export async function loadServices(): Promise<Service[]> {
   }
   return list
     .map((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) {
+      if (!isRecord(item)) {
         throw new Error("services.json har ugyldigt format.");
       }
       const s = item as Partial<Service>;
@@ -124,17 +104,14 @@ export async function saveServices(list: Service[]) {
 }
 
 function normalizeMediaLibrary(raw: unknown): MediaLibrary {
-  const source =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
+  const source = isRecord(raw) ? raw : {};
   const folders: MediaFolder[] = [];
   const seenIds = new Set<string>();
   const seenNames = new Set<string>();
   if (Array.isArray(source.folders)) {
     for (const item of source.folders) {
-      if (!item || typeof item !== "object") continue;
-      const rec = item as Record<string, unknown>;
+      if (!isRecord(item)) continue;
+      const rec = item;
       const id = typeof rec.id === "string" ? rec.id.trim() : "";
       const name = typeof rec.name === "string" ? rec.name.trim() : "";
       if (!id || !name) continue;
@@ -150,14 +127,8 @@ function normalizeMediaLibrary(raw: unknown): MediaLibrary {
     }
   }
   const assignments: Record<string, string> = {};
-  if (
-    source.assignments &&
-    typeof source.assignments === "object" &&
-    !Array.isArray(source.assignments)
-  ) {
-    for (const [p, folderId] of Object.entries(
-      source.assignments as Record<string, unknown>
-    )) {
+  if (isRecord(source.assignments)) {
+    for (const [p, folderId] of Object.entries(source.assignments)) {
       if (
         typeof folderId === "string" &&
         seenIds.has(folderId) &&
@@ -188,13 +159,17 @@ export async function loadMessages(): Promise<ContactMessage[]> {
     throw new Error("messages.json har ugyldigt format.");
   }
   for (const item of list) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
+    if (!isRecord(item)) {
       throw new Error("messages.json har ugyldigt format.");
     }
   }
   return [...(list as ContactMessage[])].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
+}
+
+export function countUnreadMessages(messages: ContactMessage[]): number {
+  return messages.filter((m) => !m.read).length;
 }
 
 export async function saveMessages(list: ContactMessage[]) {

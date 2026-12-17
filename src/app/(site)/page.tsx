@@ -4,6 +4,8 @@ import { SectionHeading } from "@/components/ui";
 import CtaBanner from "@/components/site/CtaBanner";
 import ServiceCardMedia from "@/components/site/ServiceCardMedia";
 import { getImageAspectRatio, getImageSrcSet } from "@/lib/image-srcset";
+import { parseImagePosition } from "@/lib/image-position";
+import { telHref } from "@/lib/links";
 import {
   IMAGE_SIZES,
   heroImageFitStyle,
@@ -18,14 +20,35 @@ import {
   StarIcon,
 } from "@/components/icons";
 
-function parseHeroPosition(raw: string): [number, number] {
-  const m = (raw || "").trim().match(/^(\d{1,3})%?\s+(\d{1,3})%?$/);
-  if (!m) return [50, 50];
-  return [
-    Math.max(0, Math.min(100, Number(m[1]))),
-    Math.max(0, Math.min(100, Number(m[2]))),
-  ];
-}
+const TRUST_ITEMS = [
+  {
+    icon: ShieldCheckIcon,
+    title: "Professionel og omhyggelig",
+    sub: "Fuld tryghed ved alle opgaver",
+  },
+  {
+    icon: DollarIcon,
+    title: "Pris på forhånd",
+    sub: "Ingen overraskelser – pris før vi går i gang",
+  },
+  {
+    icon: ClockIcon,
+    title: "Altid til tiden",
+    sub: "Din kalender bliver respekteret",
+  },
+  {
+    icon: StarIcon,
+    title: "Tilfredshedsgaranti",
+    sub: "Ikke tilfreds? Så retter jeg det",
+  },
+];
+
+const DEFAULT_WHY_BULLETS = [
+  "Gratis og uforpligtende tilbud",
+  "Gulve beskyttes og roden ryddes op – ved hver eneste opgave",
+  "De fleste projekter færdige i ét besøg",
+  "Mødestabil, autoriseret og fuldt forsikret",
+];
 
 export default async function HomePage() {
   const [site, services] = await Promise.all([loadSite(), loadServices()]);
@@ -34,7 +57,7 @@ export default async function HomePage() {
     getImageSrcSet(site.aboutImage),
     getImageAspectRatio(site.heroImage),
   ]);
-  const [heroPosX, heroPosY] = parseHeroPosition(site.heroImagePosition);
+  const [heroPosX, heroPosY] = parseImagePosition(site.heroImagePosition);
 
   const featured = services.slice(0, 6);
 
@@ -70,7 +93,7 @@ export default async function HomePage() {
                 <ArrowRightIcon className="h-4 w-4" />
               </Link>
               <a
-                href={`tel:${site.phone.replace(/[^0-9+]/g, "")}`}
+                href={telHref(site.phone)}
                 className="btn border border-white/25 text-white hover:bg-white/10"
               >
                 Ring {site.phone}
@@ -112,28 +135,7 @@ export default async function HomePage() {
       {/* Trust bar */}
       <section className="border-b border-slate-100 bg-white">
         <div className="container-x grid grid-cols-2 gap-6 py-10 lg:grid-cols-4">
-          {[
-            {
-              icon: ShieldCheckIcon,
-              title: "Professionel og omhyggelig",
-              sub: "Fuld tryghed ved alle opgaver",
-            },
-            {
-              icon: DollarIcon,
-              title: "Pris på forhånd",
-              sub: "Ingen overraskelser – pris før vi går i gang",
-            },
-            {
-              icon: ClockIcon,
-              title: "Altid til tiden",
-              sub: "Din kalender bliver respekteret",
-            },
-            {
-              icon: StarIcon,
-              title: "Tilfredshedsgaranti",
-              sub: "Ikke tilfreds? Så retter jeg det",
-            },
-          ].map(({ icon: Icon, title, sub }) => (
+          {TRUST_ITEMS.map(({ icon: Icon, title, sub }) => (
             <div key={title} className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
                 <Icon className="h-5 w-5" />
@@ -230,12 +232,7 @@ export default async function HomePage() {
             <ul className="mt-6 space-y-3">
               {(site.homeWhyBullets
                 ? site.homeWhyBullets.split("\n").map((s) => s.trim()).filter(Boolean)
-                : [
-                    "Gratis og uforpligtende tilbud",
-                    "Gulve beskyttes og roden ryddes op – ved hver eneste opgave",
-                    "De fleste projekter færdige i ét besøg",
-                    "Mødestabil, autoriseret og fuldt forsikret",
-                  ]
+                : DEFAULT_WHY_BULLETS
               ).map((point) => (
                 <li key={point} className="flex items-start gap-3 text-sm text-slate-700">
                   <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-600">

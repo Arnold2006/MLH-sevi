@@ -1,9 +1,6 @@
 import { promises as fsp } from "fs";
-import path from "path";
-import { writeFileAtomic } from "./atomic-write";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const FILE = path.join(DATA_DIR, "sessions.json");
+import { updateJsonFileState, type StateUpdate } from "./json-store";
+import { SESSIONS_FILE } from "./paths";
 
 interface SessionRecord {
   expiresAt: number;
@@ -13,7 +10,7 @@ type SessionData = Record<string, SessionRecord>;
 
 async function readSessions(): Promise<SessionData> {
   try {
-    const raw = await fsp.readFile(FILE, "utf8");
+    const raw = await fsp.readFile(SESSIONS_FILE, "utf8");
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return {};
@@ -45,29 +42,10 @@ function prune(data: SessionData, now: number): boolean {
   return changed;
 }
 
-let queue: Promise<void> = Promise.resolve();
-
 function withSessions<T>(
-  fn: (data: SessionData, now: number) => { result: T; changed: boolean }
+  fn: (data: SessionData, now: number) => StateUpdate<T>
 ): Promise<T> {
-  const run = queue.then(async () => {
-    const data = await readSessions();
-    const now = Date.now();
-    let changed = prune(data, now);
-    const outcome = fn(data, now);
-    if (outcome.changed) changed = true;
-    if (changed) {
-      await writeFileAtomic(FILE, JSON.stringify(data, null, 2), {
-        mode: 0o600,
-      });
-    }
-    return outcome.result;
-  });
-  queue = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
+  return updateJsonFileState(SESSIONS_FILE, readSessions, prune, fn);
 }
 
 export function createSessionRecord(id: string, expiresAt: number): Promise<void> {

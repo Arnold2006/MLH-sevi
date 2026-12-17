@@ -1,22 +1,11 @@
-import { promises as fsp } from "fs";
-import path from "path";
 import PageHeader from "@/components/admin/PageHeader";
 import BackupDownloadButton from "@/components/admin/BackupDownloadButton";
+import { countBackupDataFiles } from "@/lib/backup";
 import { listMediaFiles } from "@/lib/media";
 import { loadSite } from "@/lib/db";
 
 export default async function AdminBackupPage() {
-  const dataDir = path.join(process.cwd(), "data");
-  let dataCount = 0;
-  try {
-    const names = await fsp.readdir(dataDir);
-    const excluded = ["sessions.json", "throttles.json"];
-    dataCount = names.filter(
-      (n) =>
-        (n.endsWith(".json") || n.endsWith(".corrupt") || n.endsWith(".tmp")) &&
-        !excluded.some((p) => n === p || n.startsWith(`${p}.`))
-    ).length;
-  } catch {}
+  const dataCount = await countBackupDataFiles();
   const media = await listMediaFiles().catch(() => []);
   let siteName = "";
   try {

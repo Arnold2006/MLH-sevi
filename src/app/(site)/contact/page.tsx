@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { loadSite } from "@/lib/db";
+import { telHref } from "@/lib/links";
 import { PageBand } from "@/components/ui";
 import ContactForm from "@/components/site/ContactForm";
 import {
@@ -36,7 +37,7 @@ export default async function ContactPage() {
           <div className="space-y-4 lg:col-span-2">
             <div className="card divide-y divide-slate-100">
               <a
-                href={`tel:${site.phone.replace(/[^0-9+]/g, "")}`}
+                href={telHref(site.phone)}
                 className="flex items-center gap-4 p-5 transition-colors hover:bg-slate-50"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">

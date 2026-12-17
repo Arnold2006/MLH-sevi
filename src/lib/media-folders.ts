@@ -1,9 +1,5 @@
-import {
-  loadMediaLibrary,
-  saveMediaLibrary,
-  uid,
-  withDataLock,
-} from "./db";
+import { loadMediaLibrary, saveMediaLibrary, uid } from "./db";
+import { withDataLock } from "./data-lock";
 import { MAX_MEDIA_FOLDER_NAME, MAX_MEDIA_FOLDERS } from "./constants";
 import type { MediaLibrary } from "./types";
 

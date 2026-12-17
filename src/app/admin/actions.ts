@@ -18,12 +18,18 @@ import {
   saveServices,
   saveSite,
   uid,
-  withDataLock,
 } from "@/lib/db";
+import { withDataLock } from "@/lib/data-lock";
 import { deleteOrphanVariants, deleteStoredImage } from "@/lib/storage";
 import { getClientIp } from "@/lib/client-ip";
 import { revokeAllSessions } from "@/lib/session-store";
 import { IMAGE_FILENAME_RE } from "@/lib/image-variants";
+import { normalizeImagePosition } from "@/lib/image-position";
+import {
+  getUsedPaths,
+  listMediaFiles,
+  listMediaWithStatus,
+} from "@/lib/media";
 import {
   createFolder,
   deleteFolder,
@@ -31,6 +37,11 @@ import {
   renameFolder,
   setPathsFolder,
 } from "@/lib/media-folders";
+import {
+  revalidateMediaViews,
+  revalidateMessageViews,
+  revalidateServiceViews,
+} from "@/lib/revalidate";
 import { MAX_SERVICE_GALLERY } from "@/lib/constants";
 
 export interface LoginState {
@@ -107,12 +118,8 @@ function str(formData: FormData, key: string, max = 500): string {
     .slice(0, max);
 }
 
-function parsePosition(raw: string): string | null {
-  const m = raw.trim().match(/^(\d{1,3})%?\s+(\d{1,3})%?$/);
-  if (!m) return null;
-  const x = Math.max(0, Math.min(100, Number(m[1])));
-  const y = Math.max(0, Math.min(100, Number(m[2])));
-  return `${x}% ${y}%`;
+function isUsableImagePath(p: string): boolean {
+  return p.startsWith("/uploads/") || p.startsWith("/images/");
 }
 
 export interface SaveState {
@@ -139,14 +146,14 @@ export async function saveSettings(
       heroSubtext: str(formData, "heroSubtext", 600),
       heroImage: str(formData, "heroImage", 300) || current.heroImage,
       heroImagePosition:
-        parsePosition(str(formData, "heroImagePosition", 20)) ||
+        normalizeImagePosition(str(formData, "heroImagePosition", 20)) ||
         current.heroImagePosition ||
         "50% 50%",
       aboutHeadline: str(formData, "aboutHeadline", 200),
       aboutText: str(formData, "aboutText", 8000),
       aboutImage: str(formData, "aboutImage", 300) || current.aboutImage,
       aboutImagePosition:
-        parsePosition(str(formData, "aboutImagePosition", 20)) ||
+        normalizeImagePosition(str(formData, "aboutImagePosition", 20)) ||
         current.aboutImagePosition ||
         "50% 50%",
       homeWhyTitle:
@@ -175,16 +182,13 @@ export async function upsertService(formData: FormData) {
   const description = str(formData, "description", 1000);
   const rate = str(formData, "rate", 60);
   const rawImage = str(formData, "image", 300);
-  const image =
-    rawImage === "" || rawImage.startsWith("/uploads/") || rawImage.startsWith("/images/")
-      ? rawImage
-      : "";
+  const image = rawImage === "" || isUsableImagePath(rawImage) ? rawImage : "";
   const gallery = [
     ...new Set(
       formData
         .getAll("gallery")
         .map((v) => String(v).trim())
-        .filter((p) => p.startsWith("/uploads/") || p.startsWith("/images/"))
+        .filter(isUsableImagePath)
     ),
   ].slice(0, MAX_SERVICE_GALLERY);
   await withDataLock("services.json", async () => {
@@ -206,8 +210,7 @@ export async function upsertService(formData: FormData) {
     }
     await saveServices(services);
   });
-  revalidatePath("/admin/services");
-  revalidatePath("/", "layout");
+  revalidateServiceViews();
 }
 
 export async function deleteService(formData: FormData) {
@@ -217,8 +220,7 @@ export async function deleteService(formData: FormData) {
     const services = await loadServices();
     await saveServices(services.filter((s) => s.id !== id));
   });
-  revalidatePath("/admin/services");
-  revalidatePath("/", "layout");
+  revalidateServiceViews();
 }
 
 export async function moveService(formData: FormData) {
@@ -234,8 +236,7 @@ export async function moveService(formData: FormData) {
     [services[idx], services[swapWith]] = [services[swapWith], services[idx]];
     await saveServices(services);
   });
-  revalidatePath("/admin/services");
-  revalidatePath("/", "layout");
+  revalidateServiceViews();
 }
 
 export async function setMessageRead(formData: FormData) {
@@ -249,8 +250,7 @@ export async function setMessageRead(formData: FormData) {
     msg.read = read;
     await saveMessages(messages);
   });
-  revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateMessageViews();
 }
 
 export async function deleteMessage(formData: FormData) {
@@ -260,8 +260,7 @@ export async function deleteMessage(formData: FormData) {
     const messages = await loadMessages();
     await saveMessages(messages.filter((m) => m.id !== id));
   });
-  revalidatePath("/admin", "layout");
-  revalidatePath("/", "layout");
+  revalidateMessageViews();
 }
 
 export interface FolderState {
@@ -274,12 +273,6 @@ export interface FolderState {
 export interface MediaActionResult {
   ok?: boolean;
   error?: string;
-}
-
-function revalidateMediaViews() {
-  revalidatePath("/admin/media", "page");
-  revalidatePath("/admin/services", "page");
-  revalidatePath("/admin/settings", "page");
 }
 
 export async function createMediaFolder(formData: FormData): Promise<FolderState> {
@@ -324,7 +317,6 @@ export async function moveMedia(
     ),
   ];
   if (paths.length === 0) return { error: "Vælg mindst ét billede." };
-  const { listMediaFiles } = await import("@/lib/media");
   const existing = new Set((await listMediaFiles()).map((f) => f.path));
   const validPaths = paths.filter((p) => existing.has(p));
   if (validPaths.length === 0) {
@@ -347,7 +339,6 @@ export async function deleteMedia(formData: FormData) {
   await requireAdmin();
   const p = str(formData, "path", 300);
   if (!p.startsWith("/uploads/")) return;
-  const { getUsedPaths } = await import("@/lib/media");
   await withUsedPathsLock(async () => {
     const used = await getUsedPaths();
     if (used.has(p)) return;
@@ -360,7 +351,6 @@ export async function deleteMedia(formData: FormData) {
 
 export async function deleteOrphanMedia() {
   await requireAdmin();
-  const { listMediaWithStatus } = await import("@/lib/media");
   await withUsedPathsLock(async () => {
     const items = await listMediaWithStatus();
     const orphans = items.filter((x) => !x.used);

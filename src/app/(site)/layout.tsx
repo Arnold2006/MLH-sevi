@@ -1,7 +1,7 @@
 import Header from "@/components/site/Header";
 import Footer from "@/components/site/Footer";
 import { isLoggedIn } from "@/lib/auth";
-import { loadMessages, loadSite } from "@/lib/db";
+import { countUnreadMessages, loadMessages, loadSite } from "@/lib/db";
 
 export default async function SiteLayout({
   children,
@@ -13,7 +13,7 @@ export default async function SiteLayout({
   try {
     if (await isLoggedIn()) {
       const messages = await loadMessages();
-      unreadCount = messages.filter((m) => !m.read).length;
+      unreadCount = countUnreadMessages(messages);
     }
   } catch {}
   return (

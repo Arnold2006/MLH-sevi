@@ -4,10 +4,16 @@ export const IMAGE_VARIANT_WIDTHS = [480, 800, 1280] as const;
 
 export const IMAGE_FILENAME_RE = /^[\w.-]+\.(?:jpe?g|png|webp|gif)$/i;
 
-const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif)$/i;
-const VARIANT_RE = /-(?:480|800|1280)\.(?:jpe?g|png|webp|gif)$/i;
+const VARIANT_WIDTHS_PATTERN = IMAGE_VARIANT_WIDTHS.join("|");
+const IMAGE_EXT_PATTERN = "jpe?g|png|webp|gif";
+const IMAGE_EXT_RE = new RegExp(`\\.(?:${IMAGE_EXT_PATTERN})$`, "i");
+const VARIANT_SUFFIX_RE = new RegExp(`-(?:${VARIANT_WIDTHS_PATTERN})$`);
+const VARIANT_RE = new RegExp(
+  `-(?:${VARIANT_WIDTHS_PATTERN})\\.(?:${IMAGE_EXT_PATTERN})$`,
+  "i"
+);
 
-export function splitImageFilename(
+function splitImageFilename(
   filename: string
 ): { stem: string; ext: string } | null {
   const match = IMAGE_EXT_RE.exec(filename);
@@ -29,6 +35,17 @@ export function imageVariantFilename(
 
 export function isImageVariantFilename(filename: string): boolean {
   return VARIANT_RE.test(filename);
+}
+
+/** Fjerner en variant-endelse (fx -480) og returnerer hovedfilens navn. */
+export function mainImageFilename(filename: string): string | null {
+  const match = IMAGE_EXT_RE.exec(filename);
+  if (!match) return null;
+  const ext = match[0];
+  const stem = filename.slice(0, -ext.length);
+  const suffix = VARIANT_SUFFIX_RE.exec(stem);
+  if (!suffix) return null;
+  return `${stem.slice(0, -suffix[0].length)}${ext}`;
 }
 
 // Billedernes viste bredde på sitet (CSS-pixels) til browserens valg af fil.

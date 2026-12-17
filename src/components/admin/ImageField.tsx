@@ -3,20 +3,13 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { ImageIcon } from "@/components/icons";
 import { HERO_FRAME_ASPECT, heroImageFitStyle } from "@/lib/image-variants";
+import {
+  clampImagePercent,
+  formatImagePosition,
+  parseImagePosition,
+} from "@/lib/image-position";
 import type { MediaFolder, MediaPickerFile } from "@/lib/types";
 import MediaPickerModal from "./MediaPickerModal";
-
-function parsePos(raw: string | undefined): [number, number] {
-  const m = (raw || "").trim().match(/^(\d{1,3})%?\s+(\d{1,3})%?$/);
-  if (!m) return [50, 50];
-  const x = Math.max(0, Math.min(100, Number(m[1])));
-  const y = Math.max(0, Math.min(100, Number(m[2])));
-  return [x, y];
-}
-
-function clampPercent(value: number): number {
-  return Math.max(0, Math.min(100, Math.round(value)));
-}
 
 export default function ImageField({
   name,
@@ -41,7 +34,7 @@ export default function ImageField({
 }) {
   const posName = positionName || `${name}Position`;
   const [path, setPath] = useState(value);
-  const initialPos = parsePos(positionValue);
+  const initialPos = parseImagePosition(positionValue);
   const [pos, setPos] = useState<[number, number]>(initialPos);
   const [brokenPath, setBrokenPath] = useState<string | null>(null);
   const [heroRatio, setHeroRatio] = useState<{ path: string; ratio: number } | null>(
@@ -63,7 +56,7 @@ export default function ImageField({
   const files = mediaFiles ?? [];
   const folderList = folders ?? [];
 
-  const posString = `${pos[0]}% ${pos[1]}%`;
+  const posString = formatImagePosition(pos);
   const broken = !!path && brokenPath === path;
   const isHero = name === "heroImage";
   const heroAr =
@@ -75,8 +68,8 @@ export default function ImageField({
     if (!box) return;
     const rect = box.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const x = clampPercent(((clientX - rect.left) / rect.width) * 100);
-    const y = clampPercent(((clientY - rect.top) / rect.height) * 100);
+    const x = clampImagePercent(((clientX - rect.left) / rect.width) * 100);
+    const y = clampImagePercent(((clientY - rect.top) / rect.height) * 100);
     setPos([x, y]);
   }, []);
 

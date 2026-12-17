@@ -8,10 +8,11 @@ import {
   IMAGE_VARIANT_WIDTHS,
   imageVariantFilename,
   isImageVariantFilename,
+  mainImageFilename,
 } from "./image-variants";
 import { writeFileAtomic } from "./atomic-write";
-
-const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
+import { MAX_IMAGE_UPLOAD_BYTES } from "./constants";
+import { UPLOADS_DIR } from "./paths";
 
 type ImageType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
 
@@ -22,7 +23,6 @@ const EXT_BY_TYPE: Record<ImageType, string> = {
   "image/gif": "gif",
 };
 
-const MAX_BYTES = 6 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 50_000_000;
 
 function detectImageType(bytes: Buffer): ImageType | null {
@@ -122,9 +122,11 @@ async function buildScaledImages(
 }
 
 export async function saveUpload(file: File, baseName: string): Promise<string> {
-  if (file.size > MAX_BYTES) throw new Error("Billedet må maksimalt fylde 6 MB.");
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error("Billedet må maksimalt fylde 6 MB.");
+  }
   const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.length > MAX_BYTES) {
+  if (bytes.length > MAX_IMAGE_UPLOAD_BYTES) {
     throw new Error("Billedet må maksimalt fylde 6 MB.");
   }
   const type = detectImageType(bytes);
@@ -210,8 +212,8 @@ export async function deleteOrphanVariants(): Promise<string[]> {
   const errors: unknown[] = [];
   for (const name of names) {
     if (!isImageVariantFilename(name)) continue;
-    const mainName = name.replace(/-(?:480|800|1280)(\.[^.]+)$/i, "$1");
-    if (!IMAGE_FILENAME_RE.test(mainName)) continue;
+    const mainName = mainImageFilename(name);
+    if (!mainName || !IMAGE_FILENAME_RE.test(mainName)) continue;
     let mainExists = true;
     try {
       await fsp.access(path.join(UPLOADS_DIR, mainName));
