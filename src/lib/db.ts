@@ -13,6 +13,7 @@ import {
   DEFAULT_SERVICES,
   defaultMessages,
 } from "./seed";
+import { writeFileAtomic } from "./atomic-write";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 
@@ -29,13 +30,19 @@ async function load<T>(name: string, fallback: T): Promise<T> {
   } catch (err) {
     const isMissing = (err as NodeJS.ErrnoException).code === "ENOENT";
     if (!isMissing) {
+      // Bevar den ødelagte fil med tidsstempel, så den kan undersøges.
+      const corrupt = `${target}.${Date.now()}.corrupt`;
       try {
-        await fsp.rename(target, target + ".corrupt");
-      } catch {}
+        await fsp.rename(target, corrupt);
+      } catch (renameErr) {
+        if ((renameErr as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw renameErr;
+        }
+      }
     }
-    try {
-      await fsp.writeFile(target, JSON.stringify(fallback, null, 2), "utf8");
-    } catch {}
+    await writeFileAtomic(target, JSON.stringify(fallback, null, 2), {
+      mode: 0o600,
+    });
     return structuredClone(fallback);
   }
 }
@@ -43,9 +50,32 @@ async function load<T>(name: string, fallback: T): Promise<T> {
 async function save<T>(name: string, value: T): Promise<void> {
   await ensureDataDir();
   const target = path.join(DATA_DIR, name);
-  const tmp = target + ".tmp";
-  await fsp.writeFile(tmp, JSON.stringify(value, null, 2), "utf8");
-  await fsp.rename(tmp, target);
+  await writeFileAtomic(target, JSON.stringify(value, null, 2), {
+    mode: 0o600,
+  });
+}
+
+const dataLocks = new Map<string, Promise<void>>();
+
+/**
+ * Serialiserer læs-ændr-skriv for én datafil i denne proces, så samtidige
+ * handlinger ikke overskriver hinandens ændringer.
+ */
+export function withDataLock<T>(
+  name: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const previous = dataLocks.get(name) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const tail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  dataLocks.set(name, tail);
+  tail.finally(() => {
+    if (dataLocks.get(name) === tail) dataLocks.delete(name);
+  });
+  return run;
 }
 
 export function uid(): string {
@@ -53,8 +83,11 @@ export function uid(): string {
 }
 
 export async function loadSite(): Promise<SiteSettings> {
-  const stored = await load<Partial<SiteSettings>>("site.json", {});
-  return { ...DEFAULT_SETTINGS, ...stored };
+  const stored = await load<unknown>("site.json", {});
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    throw new Error("site.json har ugyldigt format.");
+  }
+  return { ...DEFAULT_SETTINGS, ...(stored as Partial<SiteSettings>) };
 }
 
 export async function saveSite(settings: SiteSettings) {
@@ -62,23 +95,32 @@ export async function saveSite(settings: SiteSettings) {
 }
 
 export async function loadServices(): Promise<Service[]> {
-  const list = await load<Partial<Service>[]>("services.json", DEFAULT_SERVICES);
+  const list = await load<unknown>("services.json", DEFAULT_SERVICES);
+  if (!Array.isArray(list)) {
+    throw new Error("services.json har ugyldigt format.");
+  }
   return list
-    .map(
-      (s) =>
-        ({
-          ...s,
-          image: typeof s.image === "string" ? s.image : "",
-          gallery: Array.isArray(s.gallery)
-            ? s.gallery.filter((p): p is string => typeof p === "string")
-            : [],
-        }) as Service
-    )
+    .map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        throw new Error("services.json har ugyldigt format.");
+      }
+      const s = item as Partial<Service>;
+      return {
+        ...s,
+        image: typeof s.image === "string" ? s.image : "",
+        gallery: Array.isArray(s.gallery)
+          ? s.gallery.filter((p): p is string => typeof p === "string")
+          : [],
+      } as Service;
+    })
     .sort((a, b) => a.order - b.order);
 }
 
 export async function saveServices(list: Service[]) {
-  await save("services.json", list.map((s, i) => ({ ...s, order: i + 1 })));
+  await save(
+    "services.json",
+    list.map((s, i) => ({ ...s, order: i + 1 }))
+  );
 }
 
 function normalizeMediaLibrary(raw: unknown): MediaLibrary {
@@ -141,8 +183,16 @@ export async function saveMediaLibrary(library: MediaLibrary) {
 }
 
 export async function loadMessages(): Promise<ContactMessage[]> {
-  const list = await load<ContactMessage[]>("messages.json", defaultMessages());
-  return [...list].sort(
+  const list = await load<unknown>("messages.json", defaultMessages());
+  if (!Array.isArray(list)) {
+    throw new Error("messages.json har ugyldigt format.");
+  }
+  for (const item of list) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error("messages.json har ugyldigt format.");
+    }
+  }
+  return [...(list as ContactMessage[])].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   );
 }

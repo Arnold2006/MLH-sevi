@@ -10,7 +10,12 @@ export default async function AdminBackupPage() {
   let dataCount = 0;
   try {
     const names = await fsp.readdir(dataDir);
-    dataCount = names.filter((n) => n.endsWith(".json")).length;
+    const excluded = ["sessions.json", "throttles.json"];
+    dataCount = names.filter(
+      (n) =>
+        (n.endsWith(".json") || n.endsWith(".corrupt") || n.endsWith(".tmp")) &&
+        !excluded.some((p) => n === p || n.startsWith(`${p}.`))
+    ).length;
   } catch {}
   const media = await listMediaFiles().catch(() => []);
   let siteName = "";
@@ -28,14 +33,14 @@ export default async function AdminBackupPage() {
       <div className="card p-6">
         <h2 className="text-lg font-bold text-slate-900">Indhold i backuppen</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Zippen indeholder <code>data/</code> (indstillinger, ydelser, mediemapper, beskeder, adgangskode) og <code>uploads/</code> (alle billeder). For {siteName || "siden"} er det pt. {dataCount} JSON-filer og {media.length} billeder i Mediebiblioteket.
+          Zippen indeholder <code>data/</code> (indstillinger, ydelser, mediemapper, beskeder, adgangskode samt eventuelle .corrupt/.tmp-filer) og <code>uploads/</code> (alle billeder). Driftsfilerne sessions.json og throttles.json er ikke med. For {siteName || "siden"} er det pt. {dataCount} datafiler og {media.length} billeder i Mediebiblioteket. Backuppen streames direkte og kan højst være 500 MB; der kan hentes én backup pr. minut.
         </p>
         <ul className="mt-4 list-disc pl-5 text-sm text-slate-600">
           <li>
             <code>data/site.json</code> — virksomhedsoplysninger, forsider, positioner, bullets
           </li>
           <li>
-            <code>data/*.json</code> — ydelser, mediemapper, beskeder, password-hash
+            <code>data/*.json</code> — ydelser, mediemapper, beskeder, password-hash (samt .corrupt/.tmp)
           </li>
           <li>
             <code>uploads/*</code> — alle uploadede billeder

@@ -11,6 +11,16 @@ export interface MediaState {
 
 export const MAX_UPLOAD_FILES = 20;
 
+async function rollback(paths: string[]): Promise<void> {
+  await Promise.all(
+    paths.map((p) =>
+      deleteStoredImage(p).catch(() => {
+        console.error("Kunne ikke fjerne delvist uploadet billede:", p);
+      })
+    )
+  );
+}
+
 export async function processMediaUpload(
   files: File[],
   folderId: string
@@ -32,17 +42,17 @@ export async function processMediaUpload(
       saved.push(await saveUpload(file, "medier"));
     }
   } catch (err) {
-    await Promise.all(saved.map((p) => deleteStoredImage(p)));
+    await rollback(saved);
     return { error: err instanceof Error ? err.message : "Upload mislykkedes." };
   }
   try {
     const assigned = await setPathsFolder(saved, folderId);
     if (assigned.error) {
-      await Promise.all(saved.map((p) => deleteStoredImage(p)));
+      await rollback(saved);
       return { error: assigned.error };
     }
   } catch {
-    await Promise.all(saved.map((p) => deleteStoredImage(p)));
+    await rollback(saved);
     return { error: "Upload mislykkedes. Prøv igen." };
   }
   return { ok: true, uploaded: saved.length, paths: saved };

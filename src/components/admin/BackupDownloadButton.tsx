@@ -20,6 +20,12 @@ export default function BackupDownloadButton() {
     setError("");
     try {
       const res = await fetch("/api/backup", { cache: "no-store" });
+      if (res.status === 429) {
+        throw new Error("For mange backups lige nu. Prøv igen om lidt.");
+      }
+      if (res.status === 413) {
+        throw new Error("Backuppen er for stor til at kunne downloades.");
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -30,8 +36,12 @@ export default function BackupDownloadButton() {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch {
-      setError("Kunne ikke hente backuppen. Prøv igen.");
+    } catch (err) {
+      setError(
+        err instanceof Error && !err.message.startsWith("HTTP ")
+          ? err.message
+          : "Kunne ikke hente backuppen. Prøv igen."
+      );
     } finally {
       busyRef.current = false;
       setLoading(false);

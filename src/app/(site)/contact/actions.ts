@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
-import { loadMessages, saveMessages, uid } from "@/lib/db";
+import { loadMessages, saveMessages, uid, withDataLock } from "@/lib/db";
 import { checkContactThrottle, registerContactHit } from "@/lib/contact-throttle";
+import { getClientIp } from "@/lib/client-ip";
 
 export interface ContactFormState {
   ok: boolean;
@@ -18,9 +18,8 @@ export async function submitContact(
   _prev: ContactFormState,
   formData: FormData
 ): Promise<ContactFormState> {
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() || "lokal";
-  const wait = checkContactThrottle(ip);
+  const ip = await getClientIp();
+  const wait = await checkContactThrottle(ip);
   if (wait > 0) {
     const m = Math.ceil(wait / 60);
     return { ok: false, error: `For mange beskeder lige nu. Prøv igen om ${m} min.` };
@@ -89,18 +88,20 @@ export async function submitContact(
     return { ok: false, error: "Beskeden indeholder for mange links." };
   }
 
-  registerContactHit(ip);
-  const messages = await loadMessages();
-  messages.unshift({
-    id: uid(),
-    name: name.slice(0, 120),
-    email: email.slice(0, 200),
-    phone: phone.slice(0, 40),
-    message: message.slice(0, 4000),
-    createdAt: new Date().toISOString(),
-    read: false,
+  await registerContactHit(ip);
+  await withDataLock("messages.json", async () => {
+    const messages = await loadMessages();
+    messages.unshift({
+      id: uid(),
+      name: name.slice(0, 120),
+      email: email.slice(0, 200),
+      phone: phone.slice(0, 40),
+      message: message.slice(0, 4000),
+      createdAt: new Date().toISOString(),
+      read: false,
+    });
+    await saveMessages(messages);
   });
-  await saveMessages(messages);
   revalidatePath("/admin", "layout");
   revalidatePath("/", "layout");
   return { ok: true };

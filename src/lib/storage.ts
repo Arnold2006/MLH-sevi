@@ -1,12 +1,15 @@
 import { promises as fsp } from "fs";
 import path from "path";
+import { randomUUID } from "crypto";
 import sharp from "sharp";
 import {
+  IMAGE_FILENAME_RE,
   IMAGE_MAX_DIMENSION,
   IMAGE_VARIANT_WIDTHS,
   imageVariantFilename,
   isImageVariantFilename,
 } from "./image-variants";
+import { writeFileAtomic } from "./atomic-write";
 
 const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
@@ -20,6 +23,7 @@ const EXT_BY_TYPE: Record<ImageType, string> = {
 };
 
 const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_INPUT_PIXELS = 50_000_000;
 
 function detectImageType(bytes: Buffer): ImageType | null {
   if (bytes.length < 12) return null;
@@ -58,7 +62,11 @@ async function encodeImage(
   resize: { width: number; box?: number }
 ): Promise<{ data: Buffer; width: number; height: number }> {
   const animated = type === "image/gif";
-  let pipeline = sharp(source, { animated, failOn: "error" });
+  let pipeline = sharp(source, {
+    animated,
+    failOn: "error",
+    limitInputPixels: MAX_INPUT_PIXELS,
+  });
   // GIF'er er sjældent EXIF-roterede, og rotate understøttes ikke altid på flere sider.
   if (!animated) pipeline = pipeline.rotate();
   pipeline = resize.box
@@ -116,15 +124,17 @@ async function buildScaledImages(
 export async function saveUpload(file: File, baseName: string): Promise<string> {
   if (file.size > MAX_BYTES) throw new Error("Billedet må maksimalt fylde 6 MB.");
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (bytes.length > MAX_BYTES) {
+    throw new Error("Billedet må maksimalt fylde 6 MB.");
+  }
   const type = detectImageType(bytes);
   if (!type)
     throw new Error(
       "Ugyldigt eller usupporteret billede. Brug JPG, PNG, WebP eller GIF."
     );
   const ext = EXT_BY_TYPE[type];
-  const stem = `${Date.now().toString(36)}-${slugify(baseName)}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
+  const stem = `${Date.now().toString(36)}-${slugify(baseName)}-${randomUUID()
+    .slice(0, 8)}`;
   const filename = `${stem}.${ext}`;
 
   let outputs: { name: string; data: Buffer }[];
@@ -142,7 +152,7 @@ export async function saveUpload(file: File, baseName: string): Promise<string> 
   try {
     for (const out of outputs) {
       const full = path.join(UPLOADS_DIR, out.name);
-      await fsp.writeFile(full, out.data);
+      await writeFileAtomic(full, out.data, { mode: 0o644 });
       written.push(full);
     }
   } catch (err) {
@@ -157,11 +167,9 @@ export async function saveUpload(file: File, baseName: string): Promise<string> 
 export async function deleteStoredImage(imagePath: string): Promise<void> {
   if (!imagePath.startsWith("/uploads/")) return;
   const filename = imagePath.slice("/uploads/".length);
-  if (
-    !/^[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(filename) ||
-    isImageVariantFilename(filename)
-  )
+  if (!IMAGE_FILENAME_RE.test(filename) || isImageVariantFilename(filename)) {
     return;
+  }
 
   const names = [filename];
   for (const width of IMAGE_VARIANT_WIDTHS) {
@@ -169,13 +177,62 @@ export async function deleteStoredImage(imagePath: string): Promise<void> {
     if (variant) names.push(variant);
   }
 
+  const errors: unknown[] = [];
   await Promise.all(
     names.map(async (name) => {
       const full = path.join(UPLOADS_DIR, name);
-      if (!full.startsWith(UPLOADS_DIR)) return;
+      if (!full.startsWith(UPLOADS_DIR + path.sep)) return;
       try {
         await fsp.unlink(full);
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") errors.push(err);
+      }
     })
   );
+  if (errors.length > 0) {
+    throw new Error("Kunne ikke slette en eller flere billedfiler.");
+  }
+}
+
+/**
+ * Sletter varianter (fx -480/-800/-1280), hvis hovedfilen ikke findes længere.
+ * Returnerer de slettede /uploads-stier.
+ */
+export async function deleteOrphanVariants(): Promise<string[]> {
+  let names: string[];
+  try {
+    names = await fsp.readdir(UPLOADS_DIR);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+  const deleted: string[] = [];
+  const errors: unknown[] = [];
+  for (const name of names) {
+    if (!isImageVariantFilename(name)) continue;
+    const mainName = name.replace(/-(?:480|800|1280)(\.[^.]+)$/i, "$1");
+    if (!IMAGE_FILENAME_RE.test(mainName)) continue;
+    let mainExists = true;
+    try {
+      await fsp.access(path.join(UPLOADS_DIR, mainName));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        mainExists = false;
+      } else {
+        errors.push(err);
+        continue;
+      }
+    }
+    if (mainExists) continue;
+    try {
+      await fsp.unlink(path.join(UPLOADS_DIR, name));
+      deleted.push(`/uploads/${name}`);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") errors.push(err);
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error("Kunne ikke slette en eller flere forældreløse varianter.");
+  }
+  return deleted;
 }

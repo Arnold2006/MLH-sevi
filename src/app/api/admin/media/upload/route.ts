@@ -1,5 +1,10 @@
 import { revalidatePath } from "next/cache";
 import { isLoggedIn } from "@/lib/auth";
+import { getClientIp } from "@/lib/client-ip";
+import {
+  checkUploadThrottle,
+  registerUploadHit,
+} from "@/lib/throttle-store";
 import {
   MAX_UPLOAD_FILES,
   processMediaUpload,
@@ -26,13 +31,32 @@ export async function POST(req: Request): Promise<Response> {
     return json({ error: "Du er ikke logget ind. Log ind igen." }, 401);
   }
 
-  const contentLength = Number(req.headers.get("content-length") || "");
-  if (Number.isFinite(contentLength) && contentLength > MAX_TOTAL_BYTES) {
+  const ip = await getClientIp();
+  const wait = await checkUploadThrottle(ip);
+  if (wait > 0) {
+    const res = json(
+      {
+        error: `For mange uploads lige nu. Prøv igen om ${Math.ceil(wait / 60)} min.`,
+      },
+      429
+    );
+    res.headers.set("Retry-After", String(wait));
+    return res;
+  }
+
+  const rawLength = req.headers.get("content-length");
+  const contentLength = rawLength === null ? NaN : Number(rawLength);
+  if (!Number.isFinite(contentLength) || contentLength <= 0) {
+    return json({ error: "Upload mangler størrelsesangivelse." }, 411);
+  }
+  if (contentLength > MAX_TOTAL_BYTES) {
     return json(
       { error: "Upload er for stor. Prøv færre eller mindre billeder." },
       413
     );
   }
+
+  await registerUploadHit(ip);
 
   let formData: FormData;
   try {

@@ -2,11 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import {
   checkPassword,
   endSession,
-  isUsingStoredPassword,
   requireAdmin,
   setStoredPassword,
   startSession,
@@ -20,9 +18,12 @@ import {
   saveServices,
   saveSite,
   uid,
+  withDataLock,
 } from "@/lib/db";
-import { deleteStoredImage } from "@/lib/storage";
-import { processMediaUpload, type MediaState } from "@/lib/media-upload";
+import { deleteOrphanVariants, deleteStoredImage } from "@/lib/storage";
+import { getClientIp } from "@/lib/client-ip";
+import { revokeAllSessions } from "@/lib/session-store";
+import { IMAGE_FILENAME_RE } from "@/lib/image-variants";
 import {
   createFolder,
   deleteFolder,
@@ -40,9 +41,8 @@ export async function login(
   _prev: LoginState,
   formData: FormData
 ): Promise<LoginState> {
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() || "lokal";
-  const waitSeconds = isLockedOut(ip);
+  const ip = await getClientIp();
+  const waitSeconds = await isLockedOut(ip);
   if (waitSeconds > 0) {
     const minutes = Math.ceil(waitSeconds / 60);
     return {
@@ -50,11 +50,17 @@ export async function login(
     };
   }
   const password = String(formData.get("password") ?? "");
-  if (!(await checkPassword(password))) {
-    registerFailure(ip);
+  let ok = false;
+  try {
+    ok = await checkPassword(password);
+  } catch {
+    return { error: "Kunne ikke kontrollere adgangskoden. Prøv igen senere." };
+  }
+  if (!ok) {
+    await registerFailure(ip);
     return { error: "Forkert adgangskode. Prøv igen." };
   }
-  resetAttempts(ip);
+  await resetAttempts(ip);
   await startSession();
   redirect("/admin");
 }
@@ -78,17 +84,20 @@ export async function changePassword(
   const next = String(formData.get("newPassword") ?? "").trim();
   const confirm = String(formData.get("confirm") ?? "").trim();
   if (!current || !next || !confirm) return { error: "Udfyld alle felter." };
-  if (!(await checkPassword(current))) return { error: "Nuværende adgangskode er forkert." };
+  let currentOk = false;
+  try {
+    currentOk = await checkPassword(current);
+  } catch {
+    return { error: "Kunne ikke kontrollere adgangskoden. Prøv igen senere." };
+  }
+  if (!currentOk) return { error: "Nuværende adgangskode er forkert." };
   if (next.length < 8) return { error: "Ny adgangskode skal være mindst 8 tegn." };
   if (next.length > 100) return { error: "Ny adgangskode er for lang (max 100)." };
   if (next !== confirm) return { error: "Gentag adgangskode matcher ikke." };
   await setStoredPassword(next);
+  await revokeAllSessions();
   await startSession();
   return { ok: true };
-}
-
-export async function getPasswordStatus(): Promise<{ usingStored: boolean }> {
-  return { usingStored: await isUsingStoredPassword() };
 }
 
 function str(formData: FormData, key: string, max = 500): string {
@@ -116,29 +125,43 @@ export async function saveSettings(
   formData: FormData
 ): Promise<SaveState> {
   await requireAdmin();
-  const current = await loadSite();
-  await saveSite({
-    businessName: str(formData, "businessName", 120) || current.businessName,
-    tagline: str(formData, "tagline", 200),
-    phone: str(formData, "phone", 40),
-    email: str(formData, "email", 200),
-    serviceArea: str(formData, "serviceArea", 400),
-    hours: str(formData, "hours", 1000),
-    heroBadge: str(formData, "heroBadge", 120),
-    heroHeadline: str(formData, "heroHeadline", 200) || current.heroHeadline,
-    heroSubtext: str(formData, "heroSubtext", 600),
-    heroImage: str(formData, "heroImage", 300) || current.heroImage,
-    heroImagePosition: parsePosition(str(formData, "heroImagePosition", 20)) || current.heroImagePosition || "50% 50%",
-    aboutHeadline: str(formData, "aboutHeadline", 200),
-    aboutText: str(formData, "aboutText", 8000),
-    aboutImage: str(formData, "aboutImage", 300) || current.aboutImage,
-    aboutImagePosition: parsePosition(str(formData, "aboutImagePosition", 20)) || current.aboutImagePosition || "50% 50%",
-    homeWhyTitle: str(formData, "homeWhyTitle", 200) || current.homeWhyTitle || "Professionelt håndværk. Personlig service.",
-    homeWhyBullets: str(formData, "homeWhyBullets", 2000) || current.homeWhyBullets || "",
-    statYears: str(formData, "statYears", 20),
-    statJobs: str(formData, "statJobs", 20),
-    ctaHeadline: str(formData, "ctaHeadline", 200),
-    ctaText: str(formData, "ctaText", 600),
+  await withDataLock("site.json", async () => {
+    const current = await loadSite();
+    await saveSite({
+      businessName: str(formData, "businessName", 120) || current.businessName,
+      tagline: str(formData, "tagline", 200),
+      phone: str(formData, "phone", 40),
+      email: str(formData, "email", 200),
+      serviceArea: str(formData, "serviceArea", 400),
+      hours: str(formData, "hours", 1000),
+      heroBadge: str(formData, "heroBadge", 120),
+      heroHeadline: str(formData, "heroHeadline", 200) || current.heroHeadline,
+      heroSubtext: str(formData, "heroSubtext", 600),
+      heroImage: str(formData, "heroImage", 300) || current.heroImage,
+      heroImagePosition:
+        parsePosition(str(formData, "heroImagePosition", 20)) ||
+        current.heroImagePosition ||
+        "50% 50%",
+      aboutHeadline: str(formData, "aboutHeadline", 200),
+      aboutText: str(formData, "aboutText", 8000),
+      aboutImage: str(formData, "aboutImage", 300) || current.aboutImage,
+      aboutImagePosition:
+        parsePosition(str(formData, "aboutImagePosition", 20)) ||
+        current.aboutImagePosition ||
+        "50% 50%",
+      homeWhyTitle:
+        str(formData, "homeWhyTitle", 200) ||
+        current.homeWhyTitle ||
+        "Professionelt håndværk. Personlig service.",
+      homeWhyBullets:
+        str(formData, "homeWhyBullets", 2000) ||
+        current.homeWhyBullets ||
+        "",
+      statYears: str(formData, "statYears", 20),
+      statJobs: str(formData, "statJobs", 20),
+      ctaHeadline: str(formData, "ctaHeadline", 200),
+      ctaText: str(formData, "ctaText", 600),
+    });
   });
   revalidatePath("/", "layout");
   return { ok: true };
@@ -149,7 +172,6 @@ export async function upsertService(formData: FormData) {
   const id = str(formData, "id", 80);
   const title = str(formData, "title", 120);
   if (!title) return;
-  const services = await loadServices();
   const description = str(formData, "description", 1000);
   const rate = str(formData, "rate", 60);
   const rawImage = str(formData, "image", 300);
@@ -165,22 +187,25 @@ export async function upsertService(formData: FormData) {
         .filter((p) => p.startsWith("/uploads/") || p.startsWith("/images/"))
     ),
   ].slice(0, MAX_SERVICE_GALLERY);
-  if (id) {
-    const idx = services.findIndex((s) => s.id === id);
-    if (idx >= 0)
-      services[idx] = { ...services[idx], title, description, rate, image, gallery };
-  } else {
-    services.push({
-      id: uid(),
-      order: services.length + 1,
-      title,
-      description,
-      rate,
-      image,
-      gallery,
-    });
-  }
-  await saveServices(services);
+  await withDataLock("services.json", async () => {
+    const services = await loadServices();
+    if (id) {
+      const idx = services.findIndex((s) => s.id === id);
+      if (idx >= 0)
+        services[idx] = { ...services[idx], title, description, rate, image, gallery };
+    } else {
+      services.push({
+        id: uid(),
+        order: services.length + 1,
+        title,
+        description,
+        rate,
+        image,
+        gallery,
+      });
+    }
+    await saveServices(services);
+  });
   revalidatePath("/admin/services");
   revalidatePath("/", "layout");
 }
@@ -188,8 +213,10 @@ export async function upsertService(formData: FormData) {
 export async function deleteService(formData: FormData) {
   await requireAdmin();
   const id = str(formData, "id", 80);
-  const services = await loadServices();
-  await saveServices(services.filter((s) => s.id !== id));
+  await withDataLock("services.json", async () => {
+    const services = await loadServices();
+    await saveServices(services.filter((s) => s.id !== id));
+  });
   revalidatePath("/admin/services");
   revalidatePath("/", "layout");
 }
@@ -198,32 +225,30 @@ export async function moveService(formData: FormData) {
   await requireAdmin();
   const id = str(formData, "id", 80);
   const dir = str(formData, "dir", 5);
-  const services = await loadServices();
-  const idx = services.findIndex((s) => s.id === id);
-  if (idx < 0) return;
-  const swapWith = dir === "up" ? idx - 1 : idx + 1;
-  if (swapWith < 0 || swapWith >= services.length) return;
-  [services[idx], services[swapWith]] = [services[swapWith], services[idx]];
-  await saveServices(services);
+  await withDataLock("services.json", async () => {
+    const services = await loadServices();
+    const idx = services.findIndex((s) => s.id === id);
+    if (idx < 0) return;
+    const swapWith = dir === "up" ? idx - 1 : idx + 1;
+    if (swapWith < 0 || swapWith >= services.length) return;
+    [services[idx], services[swapWith]] = [services[swapWith], services[idx]];
+    await saveServices(services);
+  });
   revalidatePath("/admin/services");
   revalidatePath("/", "layout");
-}
-
-function filesFrom(formData: FormData, key: string): File[] {
-  return formData
-    .getAll(key)
-    .filter((f): f is File => f instanceof File && f.size > 0);
 }
 
 export async function setMessageRead(formData: FormData) {
   await requireAdmin();
   const id = str(formData, "id", 80);
   const read = str(formData, "read", 10) === "true";
-  const messages = await loadMessages();
-  const msg = messages.find((m) => m.id === id);
-  if (!msg) return;
-  msg.read = read;
-  await saveMessages(messages);
+  await withDataLock("messages.json", async () => {
+    const messages = await loadMessages();
+    const msg = messages.find((m) => m.id === id);
+    if (!msg) return;
+    msg.read = read;
+    await saveMessages(messages);
+  });
   revalidatePath("/admin", "layout");
   revalidatePath("/", "layout");
 }
@@ -231,13 +256,13 @@ export async function setMessageRead(formData: FormData) {
 export async function deleteMessage(formData: FormData) {
   await requireAdmin();
   const id = str(formData, "id", 80);
-  const messages = await loadMessages();
-  await saveMessages(messages.filter((m) => m.id !== id));
+  await withDataLock("messages.json", async () => {
+    const messages = await loadMessages();
+    await saveMessages(messages.filter((m) => m.id !== id));
+  });
   revalidatePath("/admin", "layout");
   revalidatePath("/", "layout");
 }
-
-export type { MediaState };
 
 export interface FolderState {
   ok?: boolean;
@@ -291,8 +316,10 @@ export async function moveMedia(
       formData
         .getAll("paths")
         .map((v) => String(v).trim())
-        .filter((p) =>
-          /^\/uploads\/[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(p)
+        .filter(
+          (p) =>
+            p.startsWith("/uploads/") &&
+            IMAGE_FILENAME_RE.test(p.slice("/uploads/".length))
         )
     ),
   ];
@@ -308,16 +335,12 @@ export async function moveMedia(
   return res;
 }
 
-export async function uploadMedia(
-  _prev: MediaState,
-  formData: FormData
-): Promise<MediaState> {
-  await requireAdmin();
-  const files = filesFrom(formData, "files");
-  const folderId = str(formData, "folderId", 80);
-  const res = await processMediaUpload(files, folderId);
-  if (res.ok) revalidateMediaViews();
-  return res;
+async function withUsedPathsLock<T>(fn: () => Promise<T>): Promise<T> {
+  // Lås både site.json og services.json, så et billede ikke kan tages i brug
+  // mellem orphan-tjekket og sletningen.
+  return withDataLock("site.json", () =>
+    withDataLock("services.json", fn)
+  );
 }
 
 export async function deleteMedia(formData: FormData) {
@@ -325,22 +348,28 @@ export async function deleteMedia(formData: FormData) {
   const p = str(formData, "path", 300);
   if (!p.startsWith("/uploads/")) return;
   const { getUsedPaths } = await import("@/lib/media");
-  const used = await getUsedPaths();
-  if (used.has(p)) return;
-  await deleteStoredImage(p);
-  await forgetMediaPaths([p]);
+  await withUsedPathsLock(async () => {
+    const used = await getUsedPaths();
+    if (used.has(p)) return;
+    // Fjern mappetilknytningen først, så metadata ikke peger på en slettet fil.
+    await forgetMediaPaths([p]);
+    await deleteStoredImage(p);
+  });
   revalidateMediaViews();
 }
 
 export async function deleteOrphanMedia() {
   await requireAdmin();
   const { listMediaWithStatus } = await import("@/lib/media");
-  const items = await listMediaWithStatus();
-  const orphans = items.filter((x) => !x.used);
-  if (orphans.length === 0) return;
-  for (const f of orphans) {
-    await deleteStoredImage(f.path);
-  }
-  await forgetMediaPaths(orphans.map((f) => f.path));
+  await withUsedPathsLock(async () => {
+    const items = await listMediaWithStatus();
+    const orphans = items.filter((x) => !x.used);
+    if (orphans.length === 0) return;
+    await forgetMediaPaths(orphans.map((f) => f.path));
+    for (const f of orphans) {
+      await deleteStoredImage(f.path);
+    }
+  });
+  await deleteOrphanVariants();
   revalidateMediaViews();
 }

@@ -1,7 +1,7 @@
 import { promises as fsp } from "fs";
 import path from "path";
 import { loadMediaLibrary, loadServices, loadSite } from "./db";
-import { isImageVariantFilename } from "./image-variants";
+import { IMAGE_FILENAME_RE, isImageVariantFilename } from "./image-variants";
 import type { MediaFolder, MediaItem, MediaLibrary } from "./types";
 
 const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
@@ -23,7 +23,7 @@ async function readMediaSnapshot(): Promise<{
   for (const name of names) {
     if (name === ".gitkeep") continue;
     if (isImageVariantFilename(name)) continue;
-    if (!/^[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(name)) continue;
+    if (!IMAGE_FILENAME_RE.test(name)) continue;
     const full = path.join(UPLOADS_DIR, name);
     try {
       const st = await fsp.stat(full);
@@ -56,23 +56,18 @@ export async function listMediaFilesAndFolders(): Promise<{
 
 export async function getUsedPaths(): Promise<Set<string>> {
   const used = new Set<string>();
-  try {
-    const site = await loadSite();
-    for (const p of [site.heroImage, site.aboutImage]) {
+  const [site, services] = await Promise.all([loadSite(), loadServices()]);
+  for (const p of [site.heroImage, site.aboutImage]) {
+    if (typeof p === "string" && p.startsWith("/uploads/")) used.add(p);
+  }
+  for (const service of services) {
+    if (typeof service.image === "string" && service.image.startsWith("/uploads/")) {
+      used.add(service.image);
+    }
+    for (const p of service.gallery || []) {
       if (typeof p === "string" && p.startsWith("/uploads/")) used.add(p);
     }
-  } catch {}
-  try {
-    const services = await loadServices();
-    for (const service of services) {
-      if (typeof service.image === "string" && service.image.startsWith("/uploads/")) {
-        used.add(service.image);
-      }
-      for (const p of service.gallery || []) {
-        if (typeof p === "string" && p.startsWith("/uploads/")) used.add(p);
-      }
-    }
-  } catch {}
+  }
   return used;
 }
 

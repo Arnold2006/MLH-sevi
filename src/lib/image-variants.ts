@@ -2,6 +2,8 @@ export const IMAGE_MAX_DIMENSION = 2048;
 
 export const IMAGE_VARIANT_WIDTHS = [480, 800, 1280] as const;
 
+export const IMAGE_FILENAME_RE = /^[\w.-]+\.(?:jpe?g|png|webp|gif)$/i;
+
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif)$/i;
 const VARIANT_RE = /-(?:480|800|1280)\.(?:jpe?g|png|webp|gif)$/i;
 

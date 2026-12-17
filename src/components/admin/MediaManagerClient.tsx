@@ -195,10 +195,27 @@ export default function MediaManagerClient({
     });
   }
 
-  function handleCopy(path: string) {
-    navigator.clipboard.writeText(path);
-    setCopied(path);
-    setTimeout(() => setCopied(null), 1500);
+  async function handleCopy(path: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(path);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = path;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (!ok) throw new Error("copy failed");
+      }
+      setCopied(path);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setFileError("Kunne ikke kopiere stien. Markér og kopiér manuelt.");
+    }
   }
 
   let emptyMessage = "Ingen filer i denne visning.";

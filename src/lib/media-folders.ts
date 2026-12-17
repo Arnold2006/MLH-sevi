@@ -1,4 +1,9 @@
-import { loadMediaLibrary, saveMediaLibrary, uid } from "./db";
+import {
+  loadMediaLibrary,
+  saveMediaLibrary,
+  uid,
+  withDataLock,
+} from "./db";
 import { MAX_MEDIA_FOLDER_NAME, MAX_MEDIA_FOLDERS } from "./constants";
 import type { MediaLibrary } from "./types";
 
@@ -19,14 +24,10 @@ interface UpdateOutcome<T> {
   changed?: boolean;
 }
 
-// All mutations of data/media.json run one at a time in this server process,
-// so concurrent folder moves, uploads or renames cannot overwrite each other.
-let libraryQueue: Promise<void> = Promise.resolve();
-
 export function updateMediaLibrary<T>(
   mutator: (library: MediaLibrary) => UpdateOutcome<T> | Promise<UpdateOutcome<T>>
 ): Promise<T> {
-  const run = libraryQueue.then(async () => {
+  return withDataLock("media.json", async () => {
     const library = await loadMediaLibrary();
     const outcome = await mutator(library);
     if (outcome.changed !== false) {
@@ -34,11 +35,6 @@ export function updateMediaLibrary<T>(
     }
     return outcome.result;
   });
-  libraryQueue = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
 }
 
 export function parseFolderName(raw: string): { name?: string; error?: string } {
