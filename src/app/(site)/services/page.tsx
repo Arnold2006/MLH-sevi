@@ -42,10 +42,9 @@ export default async function ServicesPage() {
             {services.map((service, i) => {
               const Icon = ICONS[i % ICONS.length];
               return (
-                <Link
+                <article
                   key={service.id}
-                  href={`/services/${service.id}`}
-                  className="card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
+                  className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <ServiceCardMedia image={service.image} title={service.title} />
 
@@ -54,11 +53,25 @@ export default async function ServicesPage() {
                       <Icon className="h-6 w-6" />
                     </span>
                     <h2 className="text-lg font-bold text-slate-900">
-                      {service.title}
+                      <Link
+                        href={`/services/${service.id}`}
+                        className="after:absolute after:inset-0 after:rounded-xl after:content-['']"
+                      >
+                        {service.title}
+                      </Link>
                     </h2>
-                    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">
-                      {service.description}
-                    </p>
+                    <div className="mt-2">
+                      <p className="line-clamp-4 whitespace-pre-line text-sm leading-6 text-slate-600 sm:min-h-24">
+                        {service.description}
+                      </p>
+                      <Link
+                        href={`/services/${service.id}`}
+                        tabIndex={-1}
+                        className="relative z-10 mt-1 inline-flex text-sm font-semibold text-amber-600 transition-colors hover:text-amber-700"
+                      >
+                        ... se mere
+                      </Link>
+                    </div>
                     <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
                       <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 ring-inset">
                         {service.rate}
@@ -68,7 +81,7 @@ export default async function ServicesPage() {
                       </span>
                     </div>
                   </div>
-                </Link>
+                </article>
               );
             })}
           </div>
