@@ -1,4 +1,162 @@
-# Project Audit — 25 August 2026 — Security + Data (password included)
+# Project Audit — 17 December 2026 — Full project (security, data, correctness, quality)
+
+**Date:** 17 December 2026
+**Scope:** Full project audit of the current `master`: auth/session, password handling, throttling, contact form, JSON persistence, media library/folders, uploads and image variants, backup, admin/public UI correctness, accessibility basics, build/lint, repository hygiene, and live server/data inspection.
+**Commit:** `3b01787` (master, after services pages, media library with folders/variants, hero aspect ratio, and backup button) — `src/lib/auth.ts`, `src/lib/db.ts`, `src/lib/storage.ts`, `src/lib/media.ts`, `src/lib/media-folders.ts`, `src/lib/media-upload.ts`, `src/lib/image-srcset.ts`, `src/lib/image-variants.ts`, `src/app/admin/actions.ts`, `src/app/api/admin/media/upload/route.ts`, `src/app/api/backup/route.ts`, `src/app/uploads/[...path]/route.ts`, `src/app/(site)/contact/actions.ts`, `next.config.ts`
+**Method:** Static review of all source files in scope, greps for auth coverage/secrets/debug code, `npm run lint` + `npm run build` on the server, HTTP probes (public, admin, API, uploads, traversal, headers), authenticated admin/API probes, live `data/` + `public/uploads/` inspection (counts and anomalies only; no message contents or secrets printed), and git hygiene checks. `npm audit` could not run because the server registry mirror does not implement the audit endpoint (see I2).
+
+---
+
+## Executive summary
+
+The project is in **good shape for its single-owner, single-instance deployment**: lint and production build pass cleanly (21 routes), all 12 sitemap URLs return 200 (including every service detail page), admin pages are guarded (307 without session, 200 with session), backup and upload APIs reject unauthenticated requests (401), upload validation uses magic bytes and rejects invalid files without writing anything, media folders are validated and serialized, and live data has no missing references or stray upload files. Live credentials are no longer defaults: `.env.local` is mode 600, the server-admin password is not `changeme`, and `ADMIN_SECRET` is a 64-character value.
+
+The main residual risks are the same operational ones from the August audit plus new media/backup scale concerns: in-memory throttles with spoofable `X-Forwarded-For` (H1), a stateless 7-day session with unsalted SHA-256 and an always-valid env fallback (H2), lost-update races on `site.json`/`services.json`/`messages.json` (H3), non-atomic image/password writes (M1), orphan detection that can fail open and bulk-delete used images (M2), and a memory-buffered backup that is now about **155 MB** with no rate limit (M3). The media library also holds **224 orphan main images out of 282** (79%), which bloats disk and backup size (I1).
+
+Severity counts: **0 critical · 3 high · 6 medium · 6 low · 2 informational.**
+
+---
+
+## Findings — Security
+
+### HIGH
+
+#### H1 — In-memory throttles and spoofable `X-Forwarded-For` (carried)
+`src/lib/login-throttle.ts:7` and `src/lib/contact-throttle.ts:3` keep counters in process memory; both are lost on restart and not shared across workers. Both read the first `X-Forwarded-For` entry (`src/app/admin/actions.ts:44`, `src/app/(site)/contact/actions.ts:22`), which a client can spoof unless the reverse proxy overwrites the header. Neither map prunes stale keys, so many distinct IP values grow memory without bound. The live server is reached on the private LAN address `192.168.1.61:3000`; risk rises if exposed publicly.
+**Fix:** Enforce login/contact limits at HAProxy/fail2ban or persist them; use the last proxy-added `X-Forwarded-For` entry (or trusted proxy IP); prune expired map entries.
+
+#### H2 — Stateless 7-day session, no revocation, unsalted SHA-256, env fallback (carried)
+`src/lib/auth.ts:8` sets `SESSION_MS = 7 days`; `src/lib/auth.ts:68-75` signs only the expiry timestamp with HMAC-SHA256 (`:73` creates the expiry). There is no server-side session ID/revocation: `endSession()` only deletes the browser cookie, so a stolen token stays valid until expiry. `src/lib/auth.ts:39` hashes passwords with a single unsalted SHA-256 (`hashOf`), which is fast to brute-force offline if a backup leaks. The env password (`ADMIN_PASSWORD`) is always accepted alongside a stored owner hash (`src/lib/auth.ts:50`), by design for recovery. Code defaults are fail-open: `src/lib/auth.ts:12,19` fall back to hardcoded `"changeme"` and `"summit-dev-secret"` when env vars are missing, and `loadStoredHash()` (`src/lib/auth.ts:23-31`) catches all errors and silently falls back to the env password. Live check: `data/password.json` is absent, so only the env password is active; it is short (under 12 characters), while `ADMIN_SECRET` is a 64-character non-placeholder value and `.env.local` is present.
+**Fix:** Use a longer admin passphrase (12+ characters) and/or set an owner password; shorten sessions and rotate on activity; add a server-side session/jti store for revocation; migrate stored hashes to `argon2`/`bcrypt` with salt; require env secrets in production (fail closed instead of hardcoded defaults) and surface `password.json` read errors; keep the env fallback documented as a recovery backdoor.
+
+---
+
+## Findings — Data
+
+### HIGH
+
+#### H3 — Lost-update race on `site.json`, `services.json`, `messages.json`; fixed `.tmp` name (carried, partly improved)
+`src/lib/db.ts:43-49` writes to a fixed `target + ".tmp"` and renames, but callers still do `load → modify → save` without a lock: `upsertService`/`deleteService`/`moveService` (`src/app/admin/actions.ts`), `saveSettings`, `setMessageRead`/`deleteMessage`, and `submitContact` (`src/app/(site)/contact/actions.ts:92-105`). Two concurrent writers can overwrite each other, and two concurrent `save()` calls on the same file can collide on the same `.tmp` path. `data/media.json` is now serialized by an in-process queue (`src/lib/media-folders.ts:28-42`), which fixes that file only.
+**Fix:** Use one shared per-file mutex/queue for all JSON stores (or optimistic version/etag); use unique temp filenames; keep the media queue and extend it to site/services/messages.
+
+### MEDIUM
+
+#### M1 — Non-atomic image/password writes and DB/file ordering (carried, partly mitigated)
+`src/lib/storage.ts:145` writes the main image and each variant directly with `writeFile` (no `tmp→rename`, no `fsync`); rollback on error was added (`src/lib/storage.ts:149`), but a crash can still leave partial files. `src/lib/auth.ts:34-37` writes `data/password.json` directly. `deleteMedia` deletes the file before `forgetMediaPaths` (`src/app/admin/actions.ts:323-333`), so a failed media.json update leaves a stale assignment. `deleteStoredImage` swallows unlink errors (`src/lib/storage.ts:172-180`). `deleteOrphanMedia` still snapshots orphans and deletes them in a loop without re-checking `used` (`src/app/admin/actions.ts:335-345`).
+**Fix:** Write all files via `tmp→rename` + `fsync`; save metadata before unlinking; re-check `used` per file immediately before delete; surface write/unlink errors.
+
+#### M2 — Orphan detection can fail open and bulk-delete used images (carried, partly improved)
+`getUsedPaths()` (`src/lib/media.ts:57-77`) wraps `loadSite()` and `loadServices()` in separate `try/catch` blocks and returns whatever it collected. If `services.json` is valid JSON but not an array (or a read fails), `loadServices()` throws, the catch swallows it, and all service/gallery images are marked orphaned; `deleteOrphanMedia` then deletes them without re-checking. `loadMessages`/`loadServices` do not validate parsed shapes (`src/lib/db.ts:64-78,143-148`). The media list regex allows `[\w.-]` (`src/lib/media.ts:26`) while the uploads route allows only `[\w-]` (`src/app/uploads/[...path]/route.ts:24`); live data has zero such names, so this is latent. Variants are hidden from the library (`src/lib/media.ts:25`), so an orphan variant without its main file is never listed or cleaned. Live check: 0 missing references, 0 orphan variants, 0 stale/invalid folder assignments.
+**Fix:** Fail closed (do not report orphans) if used paths cannot be fully computed; validate JSON shapes; align the filename regexes; re-check `used` per file before delete; add a cleanup path for orphan variants.
+
+#### M3 — Backup is memory-buffered, has no rate limit/size cap, and is an incomplete snapshot (carried)
+`src/app/api/backup/route.ts:19,34` reads flat `data/` and `uploads/` directories; `:50` builds the whole zip in memory with `zip.generateAsync`, then returns it as one buffer. There is no rate limit or size cap. The live backup is about **155 MB** (533 upload entries: 282 main images + 251 variants). The client `BackupDownloadButton` (`src/components/admin/BackupDownloadButton.tsx:22-38`) also fetches the whole zip into browser memory before saving. The zip includes `data/password.json` if present (by design; currently absent), excludes `.corrupt`/`.tmp` evidence files, and ignores nested directories. `Cache-Control: no-store` is set correctly.
+**Fix:** Stream the zip (`generateNodeStream`), add a size cap and rate limit, include `.corrupt`/`.tmp` evidence, document encrypted at-rest storage for backups, and consider a direct/streaming download if the archive keeps growing.
+
+#### M4 — No `Content-Security-Policy`; unauthenticated unread-count endpoint (carried)
+`next.config.ts:3-14` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and HSTS, but no CSP. `src/app/api/unread/route.ts:5-12` returns `{ count }` without auth (`Cache-Control: no-store` is correct); this is intentional for the public `EjerLoginBadge` poll (`src/components/site/EjerLoginBadge.tsx`), but it exposes unread volume and is polled every 3 seconds by every visitor.
+**Fix:** Add a CSP compatible with Next.js inline scripts (nonce/hash); document the count leak or return only a boolean/require a session for the badge.
+
+#### M5 — Upload API buffers the whole body when `Content-Length` is missing; no upload rate limit (new)
+`src/app/api/admin/media/upload/route.ts:28-52` checks login before reading the body (good) and pre-checks `Content-Length`, but if the header is missing or chunked, `req.formData()` buffers the entire multipart body before the total-size check. The limit is 20 × 6 MB + 2 MB (~122 MB). There is no rate limit on uploads, and `sharp` uses its default pixel limit (`src/lib/storage.ts:117` checks `file.size` before reading). Auth is required, so this is an authenticated memory/CPU risk, not an anonymous one.
+**Fix:** Enforce body limits at the proxy/streaming layer, reject missing/oversized `Content-Length` for multipart uploads, add an upload rate limit, and set `sharp` `limitInputPixels` explicitly.
+
+#### M6 — `Secure` cookie flag trusts `X-Forwarded-Proto` unconditionally (carried)
+`src/lib/auth.ts:98-104` overrides the production default with the first `X-Forwarded-Proto`/`X-Forwarded-Protocol` value. Correct behind HAProxy that sets `https` on `:443`, but a direct request to `:3000` with a forged `X-Forwarded-Proto: http` header (or a non-production environment) can clear the `Secure` flag; a stripped header keeps the production default `Secure=true`. The cookie name has no `__Host-` prefix.
+**Fix:** Block direct `:3000` access from untrusted networks; consider `__Host-` cookie naming with `path=/` and no `Domain`.
+
+---
+
+## Findings — Low / quality
+
+#### L1 — Dead/unauthenticated server actions
+`getPasswordStatus` (`src/app/admin/actions.ts:90-92`) is exported from a `"use server"` module without `requireAdmin()` and is unused; it is present in `.next/server/server-reference-manifest.json`, so it is a callable server action that leaks whether a stored owner password exists. `uploadMedia` (`src/app/admin/actions.ts:311-321`) is also unused now that the UI uses `POST /api/admin/media/upload`; it is admin-guarded but still exposed, and its Server Action body limit is 8 MB (`next.config.ts:21`) versus ~122 MB for the API route.
+**Fix:** Remove both dead actions (or add `requireAdmin()` to `getPasswordStatus`); keep one upload path.
+
+#### L2 — Corrupt JSON handling and shape validation gaps (carried)
+`src/lib/db.ts:23-40` renames a corrupt file to a single `.corrupt` name (overwriting any previous evidence), swallows rename/write errors, and writes the fallback directly without `tmp→rename` or `fsync`. `loadMessages` (`:143-148`) and `loadServices` (`:64-78`) assume array shapes; valid JSON of the wrong shape throws at call sites. `normalizeMediaLibrary` (`:84-129`) is the good counter-example.
+**Fix:** Timestamp `.corrupt` backups, surface disk errors, use atomic writes for fallback/seed files, and validate shapes for all stores.
+
+#### L3 — Uploads route/media regex mismatch and cache-header inconsistency (carried)
+`src/lib/media.ts:26` accepts dots/underscores in filenames; `src/app/uploads/[...path]/route.ts:24` rejects them. Live data currently has zero such names. Also, an existing upload (`/uploads/mxq1ainq-medier-mntxn0.jpg`) was served with `Cache-Control: public, max-age=0` (Next static public handler) rather than the route handler's `public, max-age=31536000, immutable` (`src/app/uploads/[...path]/route.ts:36`), so caching depends on whether the file existed at build time.
+**Fix:** Align the regexes and choose one serving/caching policy for uploads.
+
+#### L4 — Clipboard copy fails silently on HTTP/insecure context
+`MediaManagerClient.handleCopy` (`src/components/admin/MediaManagerClient.tsx:198-201`) calls `navigator.clipboard.writeText(path)` without checking availability or catching rejection, then always shows “Kopieret!”. On plain HTTP LAN access (`http://192.168.1.61:3000`) the Clipboard API is unavailable, so the button throws and gives false feedback.
+**Fix:** Check `navigator.clipboard?.writeText`, await/catch, and show an error or fallback copy method.
+
+#### L5 — Legacy data and stale seed defaults
+Live `data/gallery.json` (985 bytes) is no longer read by the code (gallery moved into `services.json`) but is still included in backups and counted as a JSON file. `src/lib/seed.ts:4-19` still uses the old “Summit Håndværkerservice” brand and placeholder contact details; if `data/site.json` is lost, the site falls back to that old content.
+**Fix:** Remove/archive the legacy file and update seed defaults to the current brand (or make seeding explicit).
+
+#### L6 — Contact spam controls depend on optional Turnstile; time trap can be skipped
+Live `.env.local` has no Turnstile keys, so the contact form relies on two honeypots, the time trap, link blocking, and the in-memory IP throttle. The time trap only runs when `startedAt` is present (`src/app/(site)/contact/actions.ts:35-51`), so a bot that omits it bypasses that check. Throttle maps are unbounded (see H1).
+**Fix:** Configure Turnstile if the site is public, require a valid `startedAt` (or treat missing as suspicious), and prune throttle maps.
+
+---
+
+## Informational
+
+#### I1 — Live data snapshot and hygiene
+`data/` (mode 700): `site.json` 2,025 B, `services.json` 5,697 B, `media.json` 435 B, `messages.json` 2 B, legacy `gallery.json` 985 B; no `.corrupt`/`.tmp` files; `data/password.json` absent. Content: 8 services (7 with gallery, 53 gallery images), 1 media folder, 3 assignments, 0 messages. `public/uploads/` (mode 700): 533 entries = 282 main images + 251 variants; 0 non-image/stray files, 0 nested folders, 0 filenames outside the uploads-route regex, 0 orphan variants, 0 stale/invalid assignments, 0 missing referenced files. **224 of 282 main images are orphans** (not referenced by site/services), which explains much of the ~155 MB backup size. `.env.local` is mode 600; server-admin password is non-default (short, see H2); `ADMIN_SECRET` is 64 chars and not a placeholder; `NEXT_PUBLIC_SITE_URL` is set; Turnstile is not configured.
+**Recommendation:** Review and delete unused images in Admin → Medier to reduce disk/backup size; keep `data/` and `public/uploads/` out of git (already ignored).
+
+#### I2 — Dependency audit unavailable; version alignment
+`npm audit --omit=dev` fails on the server because the configured registry mirror (`registry.npmmirror.com`) returns `[NOT_IMPLEMENTED]` for the audit endpoint. Installed build stack: Next.js 15.5.23, React 19, sharp 0.34.5; `eslint-config-next` is 16.3.2 while Next is 15.x (lint passes, but majors differ).
+**Recommendation:** Run `npm audit` against the public npm registry or in CI, and align `eslint-config-next` with the Next major version.
+
+---
+
+## Verified working (with evidence)
+
+| Area | Check | Result |
+|---|---|---|
+| Build | `npm run lint` + `npm run build` on server | ✓ Lint exit 0; build exit 0; 21 routes; service restarted; `HOME=200` |
+| Public routes | All 12 URLs in `/sitemap.xml` (home, `/services`, `/about`, `/contact`, 8 service detail pages) + `/robots.txt` | ✓ All 200 |
+| Admin guard | `GET /admin` without cookie; with valid HMAC cookie | ✓ 307 redirect without; all 7 admin pages 200 with |
+| Backup auth | `GET /api/backup` unauth / auth | ✓ 401 unauth; 200 `application/zip`, `no-store`, attachment filename with auth |
+| Upload auth | `POST /api/admin/media/upload` unauth / auth no files / invalid magic-byte file | ✓ 401 unauth; 400 with Danish error; invalid file rejected and uploads count unchanged (533) |
+| Uploads serving | Valid upload, missing file, traversal attempts | ✓ 200 `image/jpeg`; 404 missing; 404 traversal (`..%2f`, `%2e%2e%2f`) |
+| Security headers | `GET /` | ✓ `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS; no CSP (M4) |
+| Upload pipeline | Code + live data | ✓ Magic-byte sniff; 6 MB/file; max 20; 2048 px main + 480/800/1280 variants; rollback on failure; folder validation (max 100, 60 chars, no slash, reserved names); `media.json` queue |
+| Media data | Live `data/` + `public/uploads/` | ✓ 533 entries = 282 mains + 251 variants; 0 stray/weird names; 0 orphan variants; 0 stale/invalid assignments; 0 missing references |
+| JSON data | Parse + counts | ✓ All JSON parses; 8 services, 53 gallery images, 1 folder, 3 assignments, 0 messages |
+| Hero + backup UI | Code review + live browser verification earlier in this session | ✓ Hero follows image aspect inside 4:3 frame; backup button green with spinner, double-click guard, filename from header |
+| Git hygiene | `git status`, tracked/ignored check | ✓ Clean at `3b01787` = `origin/master`; `.env.local`, `data/`, `public/uploads` ignored; no secrets tracked |
+
+---
+
+## Recommended order
+
+1. **Auth (H1, H2, M6):** longer admin passphrase/owner password, persistent or proxy-level throttles, sanitized `X-Forwarded-For`, session revocation, salted slow password hash, cookie hardening.
+2. **Data safety (H3, M1, M2):** shared per-file lock/queue for all JSON; unique temp names; `tmp→rename` + `fsync` for uploads/hash; save metadata before unlink; fail-closed orphan detection with per-file re-check.
+3. **Backup and uploads (M3, M5):** stream backup, add rate limit/size cap; enforce upload body limits/rate limit; set sharp pixel limit.
+4. **Web hardening (M4):** add CSP; document or narrow the unread-count endpoint.
+5. **Low items (L1–L6):** remove dead server actions, fix clipboard fallback, clean legacy data/seed, align upload regex/cache policy, configure Turnstile.
+6. **Operations (I1, I2):** clean the 224 orphan images to shrink backup; run dependency audit against public npm/CI and align `eslint-config-next`.
+
+---
+
+## Status of previous findings (25 August 2026)
+
+| Previous ID | Finding | Status now |
+|---|---|---|
+| H1 | In-memory throttles + spoofable XFF | **Open** → new H1 |
+| H2 | Stateless 7-day session, unsalted hash, env fallback | **Open** → new H2 |
+| H3 | Lost-update race on JSON stores | **Partly fixed:** `media.json` serialized; `site`/`services`/`messages` still open → new H3 |
+| H4 | Non-atomic image write + DB/file ordering | **Partly fixed:** rollback added for uploads; direct writes/ordering still open → new M1 |
+| M1 | `Secure` flag trusts `X-Forwarded-Proto` | **Open** → new M6 |
+| M2 | No CSP; unauthenticated unread count | **Open** → new M4 |
+| M3 | Backup includes password hash, memory-buffered | **Open** → new M3 (password file currently absent; backup now ~155 MB) |
+| M4 | Media orphan detection gaps | **Partly fixed:** variants/assignments handled; fail-open + regex mismatch + TOCTOU still open → new M2/L3 |
+| M5 | Corrupt JSON silent reseed + single `.corrupt` | **Open** → new L2 |
+| L1 | Backup incompleteness/stale snapshot | **Open** → folded into M3 |
+| L2 | Upload size/naming quirks | **Partly fixed:** rollback added; `Math.random` naming remains; `File.size` is parser-computed |
+| L3 | Orphan bulk-delete TOCTOU | **Open** → new M1/M2 |
+
+---
+
+# Previous audit — 25 August 2026 — Security + Data (password included)
 
 **Date:** 25 August 2026
 **Scope:** Security + data only, per owner request. Covers auth/session, password storage (including `data/password.json` by design), throttling, contact spam controls, JSON persistence, upload handling, media orphan detection, backup, and security headers. UI/performance/accessibility excluded by scope.
