@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { loadSite } from "@/lib/db";
 import CtaBanner from "@/components/site/CtaBanner";
+import { getImageSrcSet } from "@/lib/image-srcset";
+import { IMAGE_SIZES } from "@/lib/image-variants";
 import {
   CheckIcon,
   ShieldCheckIcon,
@@ -11,6 +13,7 @@ export const metadata: Metadata = { title: "Om mig" };
 
 export default async function AboutPage() {
   const site = await loadSite();
+  const aboutSrcSet = await getImageSrcSet(site.aboutImage);
   const paragraphs = site.aboutText.split(/\n\s*\n/).filter(Boolean);
 
   return (
@@ -21,6 +24,8 @@ export default async function AboutPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={site.aboutImage}
+              srcSet={aboutSrcSet}
+              sizes={aboutSrcSet ? IMAGE_SIZES.about : undefined}
               alt={`Ejeren bag ${site.businessName}`}
               width={1000}
               height={1150}

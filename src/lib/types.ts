@@ -32,6 +32,31 @@ export interface Service {
   gallery: string[];
 }
 
+export interface MediaFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface MediaLibrary {
+  folders: MediaFolder[];
+  assignments: Record<string, string>;
+}
+
+export interface MediaPickerFile {
+  filename: string;
+  path: string;
+  used?: boolean;
+  folderId?: string | null;
+}
+
+export interface MediaItem extends MediaPickerFile {
+  size: number;
+  mtime: string;
+  used: boolean;
+  folderId: string | null;
+}
+
 export interface ContactMessage {
   id: string;
   name: string;

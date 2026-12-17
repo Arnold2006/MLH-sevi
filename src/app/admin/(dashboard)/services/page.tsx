@@ -4,17 +4,18 @@ import {
   upsertService,
 } from "../../actions";
 import { loadServices } from "@/lib/db";
-import { listMediaWithStatus } from "@/lib/media";
+import { listMediaWithStatusAndFolders } from "@/lib/media";
 import PageHeader from "@/components/admin/PageHeader";
 import ConfirmButton from "@/components/admin/ConfirmButton";
 import ImageField from "@/components/admin/ImageField";
 import ServiceGalleryField from "@/components/admin/ServiceGalleryField";
+import SaveButton from "@/components/admin/SaveButton";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 
 export default async function AdminServicesPage() {
-  const [services, mediaFiles] = await Promise.all([
+  const [services, { files: mediaFiles, folders }] = await Promise.all([
     loadServices(),
-    listMediaWithStatus(),
+    listMediaWithStatusAndFolders(),
   ]);
 
   return (
@@ -63,23 +64,19 @@ export default async function AdminServicesPage() {
                 label="Billede til ydelsen"
                 value={service.image}
                 mediaFiles={mediaFiles}
+                folders={folders}
                 compact
               />
               <ServiceGalleryField
                 key={service.gallery.join("|")}
                 images={service.gallery}
                 mediaFiles={mediaFiles}
+                folders={folders}
               />
             </form>
 
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-              <button
-                type="submit"
-                form={`edit-${service.id}`}
-                className="btn btn-primary btn-sm"
-              >
-                Gem ændringer
-              </button>
+              <SaveButton form={`edit-${service.id}`} label="Gem ændringer" small />
 
               <form action={moveService}>
                 <input type="hidden" name="id" value={service.id} />
@@ -149,9 +146,10 @@ export default async function AdminServicesPage() {
             label="Billede til ydelsen"
             value=""
             mediaFiles={mediaFiles}
+            folders={folders}
             compact
           />
-          <ServiceGalleryField images={[]} mediaFiles={mediaFiles} />
+          <ServiceGalleryField images={[]} mediaFiles={mediaFiles} folders={folders} />
           <button type="submit" className="btn btn-primary btn-sm">
             Tilføj ydelse
           </button>

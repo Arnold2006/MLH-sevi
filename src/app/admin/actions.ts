@@ -21,7 +21,15 @@ import {
   saveSite,
   uid,
 } from "@/lib/db";
-import { deleteStoredImage, saveUpload } from "@/lib/storage";
+import { deleteStoredImage } from "@/lib/storage";
+import { processMediaUpload, type MediaState } from "@/lib/media-upload";
+import {
+  createFolder,
+  deleteFolder,
+  forgetMediaPaths,
+  renameFolder,
+  setPathsFolder,
+} from "@/lib/media-folders";
 import { MAX_SERVICE_GALLERY } from "@/lib/constants";
 
 export interface LoginState {
@@ -136,22 +144,6 @@ export async function saveSettings(
   return { ok: true };
 }
 
-export async function uploadImage(
-  formData: FormData
-): Promise<{ path?: string; error?: string }> {
-  await requireAdmin();
-  const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    return { error: "Ingen fil valgt." };
-  }
-  try {
-    const path = await saveUpload(file, String(formData.get("name") ?? "image"));
-    return { path };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : "Upload mislykkedes." };
-  }
-}
-
 export async function upsertService(formData: FormData) {
   await requireAdmin();
   const id = str(formData, "id", 80);
@@ -245,10 +237,75 @@ export async function deleteMessage(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
-export interface MediaState {
+export type { MediaState };
+
+export interface FolderState {
   ok?: boolean;
   error?: string;
-  uploaded?: number;
+  folderId?: string;
+  name?: string;
+}
+
+export interface MediaActionResult {
+  ok?: boolean;
+  error?: string;
+}
+
+function revalidateMediaViews() {
+  revalidatePath("/admin/media", "page");
+  revalidatePath("/admin/services", "page");
+  revalidatePath("/admin/settings", "page");
+}
+
+export async function createMediaFolder(formData: FormData): Promise<FolderState> {
+  await requireAdmin();
+  const res = await createFolder(String(formData.get("name") ?? ""));
+  if (res.ok) revalidateMediaViews();
+  return res;
+}
+
+export async function renameMediaFolder(formData: FormData): Promise<FolderState> {
+  await requireAdmin();
+  const res = await renameFolder(
+    str(formData, "id", 80),
+    String(formData.get("name") ?? "")
+  );
+  if (res.ok) revalidateMediaViews();
+  return res;
+}
+
+export async function deleteMediaFolder(formData: FormData): Promise<FolderState> {
+  await requireAdmin();
+  const res = await deleteFolder(str(formData, "id", 80));
+  if (res.ok) revalidateMediaViews();
+  return res;
+}
+
+export async function moveMedia(
+  formData: FormData
+): Promise<MediaActionResult> {
+  await requireAdmin();
+  const targetFolder = str(formData, "folderId", 80);
+  const paths = [
+    ...new Set(
+      formData
+        .getAll("paths")
+        .map((v) => String(v).trim())
+        .filter((p) =>
+          /^\/uploads\/[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(p)
+        )
+    ),
+  ];
+  if (paths.length === 0) return { error: "Vælg mindst ét billede." };
+  const { listMediaFiles } = await import("@/lib/media");
+  const existing = new Set((await listMediaFiles()).map((f) => f.path));
+  const validPaths = paths.filter((p) => existing.has(p));
+  if (validPaths.length === 0) {
+    return { error: "Billedet findes ikke længere." };
+  }
+  const res = await setPathsFolder(validPaths, targetFolder);
+  if (res.ok) revalidateMediaViews();
+  return res;
 }
 
 export async function uploadMedia(
@@ -257,19 +314,10 @@ export async function uploadMedia(
 ): Promise<MediaState> {
   await requireAdmin();
   const files = filesFrom(formData, "files");
-  if (files.length === 0) return { error: "Vælg mindst ét billede." };
-  if (files.length > 20) return { error: "Maks 20 billeder ad gangen." };
-  let count = 0;
-  for (const file of files) {
-    try {
-      await saveUpload(file, "medier");
-      count++;
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : "Upload mislykkedes." };
-    }
-  }
-  revalidatePath("/admin/media", "page");
-  return { ok: true, uploaded: count };
+  const folderId = str(formData, "folderId", 80);
+  const res = await processMediaUpload(files, folderId);
+  if (res.ok) revalidateMediaViews();
+  return res;
 }
 
 export async function deleteMedia(formData: FormData) {
@@ -280,15 +328,19 @@ export async function deleteMedia(formData: FormData) {
   const used = await getUsedPaths();
   if (used.has(p)) return;
   await deleteStoredImage(p);
-  revalidatePath("/admin/media", "page");
+  await forgetMediaPaths([p]);
+  revalidateMediaViews();
 }
 
 export async function deleteOrphanMedia() {
   await requireAdmin();
   const { listMediaWithStatus } = await import("@/lib/media");
   const items = await listMediaWithStatus();
-  for (const f of items.filter((x) => !x.used)) {
+  const orphans = items.filter((x) => !x.used);
+  if (orphans.length === 0) return;
+  for (const f of orphans) {
     await deleteStoredImage(f.path);
   }
-  revalidatePath("/admin/media", "page");
+  await forgetMediaPaths(orphans.map((f) => f.path));
+  revalidateMediaViews();
 }

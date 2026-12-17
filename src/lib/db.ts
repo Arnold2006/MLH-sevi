@@ -1,7 +1,13 @@
 import { promises as fsp } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import type { SiteSettings, Service, ContactMessage } from "./types";
+import type {
+  SiteSettings,
+  Service,
+  ContactMessage,
+  MediaFolder,
+  MediaLibrary,
+} from "./types";
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SERVICES,
@@ -73,6 +79,65 @@ export async function loadServices(): Promise<Service[]> {
 
 export async function saveServices(list: Service[]) {
   await save("services.json", list.map((s, i) => ({ ...s, order: i + 1 })));
+}
+
+function normalizeMediaLibrary(raw: unknown): MediaLibrary {
+  const source =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const folders: MediaFolder[] = [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  if (Array.isArray(source.folders)) {
+    for (const item of source.folders) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === "string" ? rec.id.trim() : "";
+      const name = typeof rec.name === "string" ? rec.name.trim() : "";
+      if (!id || !name) continue;
+      const nameKey = name.toLocaleLowerCase("da-DK");
+      if (seenIds.has(id) || seenNames.has(nameKey)) continue;
+      seenIds.add(id);
+      seenNames.add(nameKey);
+      folders.push({
+        id,
+        name,
+        createdAt: typeof rec.createdAt === "string" ? rec.createdAt : "",
+      });
+    }
+  }
+  const assignments: Record<string, string> = {};
+  if (
+    source.assignments &&
+    typeof source.assignments === "object" &&
+    !Array.isArray(source.assignments)
+  ) {
+    for (const [p, folderId] of Object.entries(
+      source.assignments as Record<string, unknown>
+    )) {
+      if (
+        typeof folderId === "string" &&
+        seenIds.has(folderId) &&
+        p.startsWith("/uploads/")
+      ) {
+        assignments[p] = folderId;
+      }
+    }
+  }
+  return { folders, assignments };
+}
+
+export async function loadMediaLibrary(): Promise<MediaLibrary> {
+  const stored = await load<unknown>("media.json", {
+    folders: [],
+    assignments: {},
+  });
+  return normalizeMediaLibrary(stored);
+}
+
+export async function saveMediaLibrary(library: MediaLibrary) {
+  await save("media.json", library);
 }
 
 export async function loadMessages(): Promise<ContactMessage[]> {

@@ -3,6 +3,12 @@ import { loadServices, loadSite } from "@/lib/db";
 import { SectionHeading } from "@/components/ui";
 import CtaBanner from "@/components/site/CtaBanner";
 import ServiceCardMedia from "@/components/site/ServiceCardMedia";
+import { getImageAspectRatio, getImageSrcSet } from "@/lib/image-srcset";
+import {
+  IMAGE_SIZES,
+  heroImageFitStyle,
+  heroImageSizes,
+} from "@/lib/image-variants";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -12,8 +18,23 @@ import {
   StarIcon,
 } from "@/components/icons";
 
+function parseHeroPosition(raw: string): [number, number] {
+  const m = (raw || "").trim().match(/^(\d{1,3})%?\s+(\d{1,3})%?$/);
+  if (!m) return [50, 50];
+  return [
+    Math.max(0, Math.min(100, Number(m[1]))),
+    Math.max(0, Math.min(100, Number(m[2]))),
+  ];
+}
+
 export default async function HomePage() {
   const [site, services] = await Promise.all([loadSite(), loadServices()]);
+  const [heroSrcSet, aboutSrcSet, heroAspect] = await Promise.all([
+    getImageSrcSet(site.heroImage),
+    getImageSrcSet(site.aboutImage),
+    getImageAspectRatio(site.heroImage),
+  ]);
+  const [heroPosX, heroPosY] = parseHeroPosition(site.heroImagePosition);
 
   const featured = services.slice(0, 6);
 
@@ -57,15 +78,21 @@ export default async function HomePage() {
             </div>
           </div>
 
-          <div className="relative">
+          <div className="relative aspect-[4/3] w-full [container-type:size]">
+            {/* Hero-billedet vises i sit eget format inden for den faste ramme (højst 4:3). */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={site.heroImage}
+              srcSet={heroSrcSet}
+              sizes={heroSrcSet ? heroImageSizes(heroAspect) : undefined}
               alt={`${site.businessName} på opgave`}
-              width={1200}
-              height={900}
-              className="aspect-[4/3] w-full rounded-2xl object-cover shadow-2xl ring-1 ring-white/10"
-              style={{ objectPosition: site.heroImagePosition || "50% 50%" }}
+              className="absolute max-h-full max-w-full rounded-2xl object-contain shadow-2xl ring-1 ring-white/10"
+              style={{
+                left: `${heroPosX}%`,
+                top: `${heroPosY}%`,
+                transform: `translate(-${heroPosX}%, -${heroPosY}%)`,
+                ...heroImageFitStyle(heroAspect),
+              }}
             />
             <div className="absolute -bottom-6 left-4 flex items-center gap-3 rounded-xl bg-white p-4 shadow-xl sm:left-8">
               <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
@@ -171,6 +198,8 @@ export default async function HomePage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={site.aboutImage}
+              srcSet={aboutSrcSet}
+              sizes={aboutSrcSet ? IMAGE_SIZES.about : undefined}
               alt={`Om ${site.businessName}`}
               loading="lazy"
               width={1000}

@@ -2,7 +2,9 @@
 
 import { useActionState } from "react";
 import { saveSettings, type SaveState } from "@/app/admin/actions";
+import type { MediaFolder, MediaPickerFile } from "@/lib/types";
 import ImageField from "./ImageField";
+import SaveButton from "./SaveButton";
 
 const initial: SaveState = {};
 
@@ -27,9 +29,13 @@ function Section({
 export default function SettingsForm({
   site,
   mediaFiles,
+  folders,
+  heroAspect,
 }: {
   site: import("@/lib/types").SiteSettings;
-  mediaFiles: { path: string; filename: string }[];
+  mediaFiles: MediaPickerFile[];
+  folders: MediaFolder[];
+  heroAspect?: number | null;
 }) {
   const [state, action, pending] = useActionState(saveSettings, initial);
 
@@ -94,7 +100,7 @@ export default function SettingsForm({
           <label htmlFor="heroSubtext" className="label">Underoverskrift</label>
           <textarea id="heroSubtext" name="heroSubtext" rows={3} defaultValue={site.heroSubtext} className="input resize-y" />
         </div>
-        <ImageField name="heroImage" label="Hero-billede" value={site.heroImage} positionValue={site.heroImagePosition} mediaFiles={mediaFiles} />
+        <ImageField name="heroImage" label="Hero-billede" value={site.heroImage} positionValue={site.heroImagePosition} mediaFiles={mediaFiles} folders={folders} initialAspectRatio={heroAspect} />
       </Section>
 
       <Section
@@ -109,7 +115,7 @@ export default function SettingsForm({
           <label htmlFor="aboutText" className="label">Historien</label>
           <textarea id="aboutText" name="aboutText" rows={8} defaultValue={site.aboutText} className="input resize-y" />
         </div>
-        <ImageField name="aboutImage" label="Foto til Om-sektionen" value={site.aboutImage} positionValue={site.aboutImagePosition} mediaFiles={mediaFiles} />
+        <ImageField name="aboutImage" label="Foto til Om-sektionen" value={site.aboutImage} positionValue={site.aboutImagePosition} mediaFiles={mediaFiles} folders={folders} />
       </Section>
 
       <Section
@@ -155,9 +161,12 @@ export default function SettingsForm({
       </Section>
 
       <div className="flex justify-end pb-8">
-        <button type="submit" disabled={pending} className="btn btn-primary px-8">
-          {pending ? "Gemmer…" : "Gem alle ændringer"}
-        </button>
+        <SaveButton
+          label="Gem alle ændringer"
+          pendingLabel="Gemmer…"
+          pending={pending}
+          className="px-8"
+        />
       </div>
     </form>
   );

@@ -1,43 +1,232 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { deleteMedia, deleteOrphanMedia, uploadMedia, type MediaState } from "@/app/admin/actions";
-import { TrashIcon, UploadIcon } from "@/components/icons";
-import ConfirmButton from "./ConfirmButton";
+import { useState, useTransition } from "react";
+import { moveMedia } from "@/app/admin/actions";
+import { billeder, countFilesByFolder, resolveActiveFolder, resolveFileFolderId } from "@/lib/media-folders-shared";
+import type { MediaFolder, MediaItem } from "@/lib/types";
+import MediaCard from "./MediaCard";
+import MediaFolderPanel from "./MediaFolderPanel";
+import MediaSelectionBar from "./MediaSelectionBar";
+import MediaUploadCard from "./MediaUploadCard";
 
-const initial: MediaState = {};
-
-function fmtSize(n: number) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
+const MOVE_ERROR = "Billedet kunne ikke flyttes. Tjek forbindelsen og prøv igen.";
 
 export default function MediaManagerClient({
   files,
+  folders,
 }: {
-  files: { filename: string; path: string; size: number; mtime: string; used: boolean }[];
+  files: MediaItem[];
+  folders: MediaFolder[];
 }) {
-  const [state, action, pending] = useActionState(uploadMedia, initial);
   const [filter, setFilter] = useState<"alle" | "brugt" | "forældreløs">("alle");
   const [copied, setCopied] = useState<string | null>(null);
 
-  const orphans = files.filter((f) => !f.used);
-  const visible = files.filter((f) => {
+  const [selectedFolder, setSelectedFolder] = useState<string>("all");
+  const [uploadFolderId, setUploadFolderId] = useState<string>("");
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [moveTarget, setMoveTarget] = useState<string>("");
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [fileBusy, startFileTransition] = useTransition();
+
+  const folderById = new Map(folders.map((f) => [f.id, f]));
+  const folderIds = new Set(folderById.keys());
+  const normalizedFiles: MediaItem[] = files.map((f) => ({
+    ...f,
+    folderId: resolveFileFolderId(f.folderId, folderIds),
+  }));
+  const { counts: folderCounts, rootCount } = countFilesByFolder(
+    normalizedFiles,
+    folderIds
+  );
+
+  const activeFolder = resolveActiveFolder(selectedFolder, folderIds);
+  const activeFolderLabel =
+    activeFolder === "all"
+      ? "Alle billeder"
+      : activeFolder === "root"
+        ? "Uden mappe"
+        : folderById.get(activeFolder)?.name ?? "Alle billeder";
+  const activeUploadFolderId = folderIds.has(uploadFolderId) ? uploadFolderId : "";
+  const activeMoveTarget =
+    moveTarget === "" || folderIds.has(moveTarget) ? moveTarget : "";
+
+  const orphans = normalizedFiles.filter((f) => !f.used);
+  const visible = normalizedFiles.filter((f) => {
+    if (activeFolder === "root" && f.folderId !== null) return false;
+    if (
+      activeFolder !== "all" &&
+      activeFolder !== "root" &&
+      f.folderId !== activeFolder
+    ) {
+      return false;
+    }
     if (filter === "brugt") return f.used;
     if (filter === "forældreløs") return !f.used;
     return true;
   });
 
+  const existingSelected = normalizedFiles.filter((f) =>
+    selectedPaths.has(f.path)
+  );
+  const selectedCount = existingSelected.length;
+  const allVisibleSelected =
+    visible.length > 0 && visible.every((f) => selectedPaths.has(f.path));
+  const hasFolders = folders.length > 0;
+
+  function selectFolder(id: string) {
+    setSelectedFolder(id);
+    setSelectedPaths(new Set());
+    setMoveTarget("");
+    setUploadFolderId(id === "all" || id === "root" ? "" : id);
+    setFileError(null);
+    setFileNotice(null);
+  }
+
+  function handleFolderCreated(folderId: string) {
+    setSelectedFolder(folderId);
+    setUploadFolderId(folderId);
+    setMoveTarget("");
+    setSelectedPaths(new Set());
+    setFileError(null);
+    setFileNotice(null);
+  }
+
+  function handleFolderDeleted(folderId: string) {
+    if (selectedFolder === folderId) {
+      setSelectedFolder("all");
+      setMoveTarget("");
+    }
+    if (uploadFolderId === folderId) setUploadFolderId("");
+    if (moveTarget === folderId) setMoveTarget("");
+    setSelectedPaths(new Set());
+    setFileError(null);
+    setFileNotice(null);
+  }
+
+  function toggleSelected(path: string) {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function removeSelected(path: string) {
+    setSelectedPaths((prev) => {
+      if (!prev.has(path)) return prev;
+      const next = new Set(prev);
+      next.delete(path);
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const f of visible) next.delete(f.path);
+      } else {
+        for (const f of visible) next.add(f.path);
+      }
+      return next;
+    });
+  }
+
+  function handleMoveSelected(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (fileBusy || selectedCount === 0) return;
+    const paths = existingSelected.map((f) => f.path);
+    const fd = new FormData();
+    fd.set("folderId", activeMoveTarget);
+    for (const p of paths) fd.append("paths", p);
+    setFileError(null);
+    setFileNotice(null);
+    startFileTransition(async () => {
+      try {
+        const res = await moveMedia(fd);
+        if (res.error) {
+          setFileError(res.error);
+          return;
+        }
+        setSelectedPaths(new Set());
+        const targetName = activeMoveTarget
+          ? folderById.get(activeMoveTarget)?.name ?? "mappen"
+          : "Uden mappe";
+        setFileNotice(`${billeder(paths.length)} flyttet til "${targetName}".`);
+      } catch {
+        setFileError(MOVE_ERROR);
+      }
+    });
+  }
+
+  function handleMoveOne(
+    e: React.FormEvent<HTMLFormElement>,
+    path: string,
+    filename: string
+  ) {
+    e.preventDefault();
+    if (fileBusy) return;
+    const fd = new FormData(e.currentTarget);
+    const target = String(fd.get("folderId") ?? "");
+    if (target && !folderIds.has(target)) return;
+    setFileError(null);
+    setFileNotice(null);
+    startFileTransition(async () => {
+      try {
+        const res = await moveMedia(fd);
+        if (res.error) {
+          setFileError(res.error);
+          return;
+        }
+        removeSelected(path);
+        const targetName = target
+          ? folderById.get(target)?.name ?? "mappen"
+          : "Uden mappe";
+        setFileNotice(
+          `"${filename}" er flyttet til ${
+            target ? `"${targetName}"` : targetName
+          }.`
+        );
+      } catch {
+        setFileError(MOVE_ERROR);
+      }
+    });
+  }
+
+  function handleCopy(path: string) {
+    navigator.clipboard.writeText(path);
+    setCopied(path);
+    setTimeout(() => setCopied(null), 1500);
+  }
+
+  let emptyMessage = "Ingen filer i denne visning.";
+  if (normalizedFiles.length === 0) {
+    emptyMessage = "Ingen billeder endnu — upload det første billede ovenfor.";
+  } else if (filter === "forældreløs") {
+    emptyMessage = "Ingen forældreløse filer i denne visning — godt klaret.";
+  } else if (activeFolder === "root" && rootCount === 0) {
+    emptyMessage = "Alle billeder ligger i mapper.";
+  } else if (
+    activeFolder !== "all" &&
+    activeFolder !== "root" &&
+    (folderCounts.get(activeFolder) ?? 0) === 0
+  ) {
+    emptyMessage = `Mappen "${
+      folderById.get(activeFolder)?.name ?? ""
+    }" er tom. Upload direkte til mappen, eller flyt billeder hertil.`;
+  }
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-3">
         <div className="card p-4 text-center">
-          <p className="text-2xl font-extrabold text-slate-900">{files.length}</p>
+          <p className="text-2xl font-extrabold text-slate-900">{normalizedFiles.length}</p>
           <p className="text-xs text-slate-500">Filer i alt</p>
         </div>
         <div className="card p-4 text-center">
-          <p className="text-2xl font-extrabold text-green-700">{files.length - orphans.length}</p>
+          <p className="text-2xl font-extrabold text-green-700">{normalizedFiles.length - orphans.length}</p>
           <p className="text-xs text-slate-500">I brug</p>
         </div>
         <div className="card p-4 text-center">
@@ -46,92 +235,87 @@ export default function MediaManagerClient({
         </div>
       </div>
 
-      <div className="card p-5">
-        <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-          <UploadIcon className="h-4 w-4 text-amber-600" /> Upload flere billeder
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">Vælg op til 20 ad gangen — gemmes direkte i Mediebiblioteket. Billederne kan herefter vælges i Indstillinger eller under Ydelser.</p>
-        <form action={action} className="mt-4 flex flex-wrap items-end gap-3">
-          <input
-            name="files"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            multiple
-            required
-            className="block w-full cursor-pointer rounded-lg border border-slate-300 text-sm file:mr-3 file:cursor-pointer file:rounded-l-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2.5 file:text-sm file:font-semibold hover:file:bg-slate-200 sm:w-auto sm:min-w-[22rem]"
-          />
-          <button type="submit" disabled={pending} className="btn btn-primary btn-sm">
-            {pending ? "Uploader…" : "Upload til Medier"}
-          </button>
-        </form>
-        {state.error ? <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-200 ring-inset">{state.error}</p> : null}
-        {state.ok ? <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-xs font-medium text-green-700 ring-1 ring-green-200 ring-inset">{state.uploaded} billede{state.uploaded === 1 ? "" : "r"} uploadet.</p> : null}
-        {orphans.length > 0 ? (
-          <form action={deleteOrphanMedia} className="mt-4 border-t border-slate-100 pt-4">
-            <ConfirmButton
-              message={`Slette alle ${orphans.length} forældreløse filer? Dette kan ikke fortrydes.`}
-              className="btn btn-danger btn-sm inline-flex items-center gap-1.5"
-            >
-              <TrashIcon className="h-3.5 w-3.5" /> Slet alle forældreløse ({orphans.length})
-            </ConfirmButton>
-          </form>
-        ) : null}
-      </div>
+      <MediaUploadCard
+        folders={folders}
+        uploadFolderId={activeUploadFolderId}
+        onUploadFolderChange={setUploadFolderId}
+        orphanCount={orphans.length}
+      />
 
-      <div className="flex gap-2">
+      <MediaFolderPanel
+        folders={folders}
+        folderCounts={folderCounts}
+        totalCount={normalizedFiles.length}
+        rootCount={rootCount}
+        activeFolder={activeFolder}
+        onSelectFolder={selectFolder}
+        onFolderCreated={handleFolderCreated}
+        onFolderDeleted={handleFolderDeleted}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
         {(["alle", "brugt", "forældreløs"] as const).map((f) => (
           <button
             key={f}
+            type="button"
             onClick={() => setFilter(f)}
             className={`rounded-full px-4 py-1.5 text-xs font-medium ${filter === f ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}
           >
-            {f === "alle" ? `Alle (${files.length})` : f === "brugt" ? `I brug (${files.length - orphans.length})` : `Forældreløse (${orphans.length})`}
+            {f === "alle" ? `Alle (${normalizedFiles.length})` : f === "brugt" ? `I brug (${normalizedFiles.length - orphans.length})` : `Forældreløse (${orphans.length})`}
           </button>
         ))}
+        <span className="ml-auto text-xs text-slate-400">
+          {activeFolderLabel} · viser {visible.length} af {normalizedFiles.length} billeder
+        </span>
       </div>
+
+      {hasFolders ? (
+        <MediaSelectionBar
+          folders={folders}
+          visibleCount={visible.length}
+          selectedCount={selectedCount}
+          allVisibleSelected={allVisibleSelected}
+          moveTarget={activeMoveTarget}
+          onMoveTargetChange={setMoveTarget}
+          onToggleSelectAll={toggleSelectAllVisible}
+          onSubmit={handleMoveSelected}
+          busy={fileBusy}
+        />
+      ) : null}
+
+      {fileError ? (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-200 ring-inset">
+          {fileError}
+        </p>
+      ) : null}
+      {fileNotice ? (
+        <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-xs font-medium text-green-700 ring-1 ring-green-200 ring-inset">
+          {fileNotice}
+        </p>
+      ) : null}
 
       {visible.length === 0 ? (
         <p className="card p-10 text-center text-sm text-slate-500">
-          {filter === "forældreløs" ? "Ingen forældreløse filer — godt klaret." : "Ingen filer i denne visning."}
+          {emptyMessage}
         </p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visible.map((f) => (
-            <div key={f.path} className="card overflow-hidden">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f.path} alt={f.filename} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-              <div className="space-y-1 p-3">
-                <p className="truncate text-xs font-medium text-slate-900" title={f.filename}>{f.filename}</p>
-                <p className="text-[11px] text-slate-400">{fmtSize(f.size)} · {new Date(f.mtime).toLocaleDateString("da-DK")} · <span className={f.used ? "text-green-600" : "text-amber-600"}>{f.used ? "I brug" : "Forældreløs"}</span></p>
-                <p className="truncate text-[11px] text-slate-400" title={f.path}>{f.path}</p>
-                <div className="flex gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(f.path);
-                      setCopied(f.path);
-                      setTimeout(() => setCopied(null), 1500);
-                    }}
-                    className="btn btn-outline btn-sm flex-1 justify-center"
-                  >
-                    {copied === f.path ? "Kopieret!" : "Kopiér sti"}
-                  </button>
-                  <form action={deleteMedia}>
-                    <input type="hidden" name="path" value={f.path} />
-                    {f.used ? (
-                      <button type="button" disabled className="btn btn-danger btn-sm px-2 opacity-40" title="Kan ikke slette — filen er i brug">
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </button>
-                    ) : (
-                      <ConfirmButton message={`Slette "${f.filename}"?`} className="btn btn-danger btn-sm px-2">
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </ConfirmButton>
-                    )}
-                  </form>
-                </div>
-                {f.used ? <p className="text-[11px] text-slate-400">Fjern brugen i Indstillinger eller Ydelser før sletning.</p> : null}
-              </div>
-            </div>
+            <MediaCard
+              key={f.path}
+              file={f}
+              folder={f.folderId ? folderById.get(f.folderId) ?? null : null}
+              folders={folders}
+              hasFolders={hasFolders}
+              activeFolder={activeFolder}
+              isSelected={selectedPaths.has(f.path)}
+              fileBusy={fileBusy}
+              copied={copied === f.path}
+              onToggleSelected={toggleSelected}
+              onRemoveSelected={removeSelected}
+              onCopy={handleCopy}
+              onMoveOne={handleMoveOne}
+            />
           ))}
         </div>
       )}

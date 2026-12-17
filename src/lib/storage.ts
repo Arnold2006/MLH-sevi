@@ -1,9 +1,18 @@
 import { promises as fsp } from "fs";
 import path from "path";
+import sharp from "sharp";
+import {
+  IMAGE_MAX_DIMENSION,
+  IMAGE_VARIANT_WIDTHS,
+  imageVariantFilename,
+  isImageVariantFilename,
+} from "./image-variants";
 
 const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
-const EXT_BY_TYPE: Record<string, string> = {
+type ImageType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+
+const EXT_BY_TYPE: Record<ImageType, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
@@ -12,7 +21,7 @@ const EXT_BY_TYPE: Record<string, string> = {
 
 const MAX_BYTES = 6 * 1024 * 1024;
 
-function detectImageType(bytes: Buffer): string | null {
+function detectImageType(bytes: Buffer): ImageType | null {
   if (bytes.length < 12) return null;
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
     return "image/jpeg";
@@ -43,6 +52,67 @@ export function slugify(text: string): string {
   );
 }
 
+async function encodeImage(
+  source: Buffer,
+  type: ImageType,
+  resize: { width: number; box?: number }
+): Promise<{ data: Buffer; width: number; height: number }> {
+  const animated = type === "image/gif";
+  let pipeline = sharp(source, { animated, failOn: "error" });
+  // GIF'er er sjældent EXIF-roterede, og rotate understøttes ikke altid på flere sider.
+  if (!animated) pipeline = pipeline.rotate();
+  pipeline = resize.box
+    ? pipeline.resize({
+        width: resize.box,
+        height: resize.box,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+    : pipeline.resize({ width: resize.width, withoutEnlargement: true });
+
+  switch (type) {
+    case "image/jpeg":
+      pipeline = pipeline.jpeg({ quality: 82, mozjpeg: true, progressive: true });
+      break;
+    case "image/png":
+      pipeline = pipeline.png({ compressionLevel: 9, adaptiveFiltering: true });
+      break;
+    case "image/webp":
+      pipeline = pipeline.webp({ quality: 82, effort: 4 });
+      break;
+    case "image/gif":
+      pipeline = pipeline.gif();
+      break;
+  }
+
+  const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
+  // Sharp stablerer alle GIF-frames i height; pageHeight er højden på én frame.
+  const height = type === "image/gif" && info.pageHeight ? info.pageHeight : info.height;
+  return { data, width: info.width, height };
+}
+
+async function buildScaledImages(
+  bytes: Buffer,
+  type: ImageType,
+  stem: string,
+  ext: string
+): Promise<{ name: string; data: Buffer }[]> {
+  // Hovedfilen er den store størrelse: højst 2048 px på længste led.
+  const main = await encodeImage(bytes, type, {
+    width: IMAGE_MAX_DIMENSION,
+    box: IMAGE_MAX_DIMENSION,
+  });
+  const outputs = [{ name: `${stem}.${ext}`, data: main.data }];
+
+  // Mindre varianter skaleres efter bredde, så srcset-bredderne passer præcist.
+  for (const width of IMAGE_VARIANT_WIDTHS) {
+    if (width >= main.width) continue;
+    const variant = await encodeImage(main.data, type, { width });
+    outputs.push({ name: `${stem}-${width}.${ext}`, data: variant.data });
+  }
+  return outputs;
+}
+
 export async function saveUpload(file: File, baseName: string): Promise<string> {
   if (file.size > MAX_BYTES) throw new Error("Billedet må maksimalt fylde 6 MB.");
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -52,21 +122,60 @@ export async function saveUpload(file: File, baseName: string): Promise<string> 
       "Ugyldigt eller usupporteret billede. Brug JPG, PNG, WebP eller GIF."
     );
   const ext = EXT_BY_TYPE[type];
-  await fsp.mkdir(UPLOADS_DIR, { recursive: true });
-  const filename = `${Date.now().toString(36)}-${slugify(baseName)}-${Math.random()
+  const stem = `${Date.now().toString(36)}-${slugify(baseName)}-${Math.random()
     .toString(36)
-    .slice(2, 8)}.${ext}`;
-  await fsp.writeFile(path.join(UPLOADS_DIR, filename), bytes);
+    .slice(2, 8)}`;
+  const filename = `${stem}.${ext}`;
+
+  let outputs: { name: string; data: Buffer }[];
+  try {
+    outputs = await buildScaledImages(bytes, type, stem, ext);
+  } catch (err) {
+    console.error("Billedskalering fejlede:", err);
+    throw new Error(
+      "Kunne ikke læse eller skalere billedet. Prøv et andet billede."
+    );
+  }
+
+  await fsp.mkdir(UPLOADS_DIR, { recursive: true });
+  const written: string[] = [];
+  try {
+    for (const out of outputs) {
+      const full = path.join(UPLOADS_DIR, out.name);
+      await fsp.writeFile(full, out.data);
+      written.push(full);
+    }
+  } catch (err) {
+    await Promise.all(written.map((p) => fsp.unlink(p).catch(() => {})));
+    console.error("Billedupload fejlede:", err);
+    throw new Error("Upload mislykkedes. Prøv igen.");
+  }
+
   return `/uploads/${filename}`;
 }
 
-const PUBLIC_IMAGES_DIR = path.join(process.cwd(), "public");
-
 export async function deleteStoredImage(imagePath: string): Promise<void> {
   if (!imagePath.startsWith("/uploads/")) return;
-  const resolved = path.join(PUBLIC_IMAGES_DIR, imagePath.replace(/^\//, ""));
-  if (!resolved.startsWith(UPLOADS_DIR)) return;
-  try {
-    await fsp.unlink(resolved);
-  } catch {}
+  const filename = imagePath.slice("/uploads/".length);
+  if (
+    !/^[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(filename) ||
+    isImageVariantFilename(filename)
+  )
+    return;
+
+  const names = [filename];
+  for (const width of IMAGE_VARIANT_WIDTHS) {
+    const variant = imageVariantFilename(filename, width);
+    if (variant) names.push(variant);
+  }
+
+  await Promise.all(
+    names.map(async (name) => {
+      const full = path.join(UPLOADS_DIR, name);
+      if (!full.startsWith(UPLOADS_DIR)) return;
+      try {
+        await fsp.unlink(full);
+      } catch {}
+    })
+  );
 }

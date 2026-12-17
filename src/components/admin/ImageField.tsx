@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState, useTransition, useCallback } from "react";
-import { uploadImage } from "@/app/admin/actions";
-import { ImageIcon, UploadIcon } from "@/components/icons";
-import MediaPicker from "./MediaPicker";
+import { useRef, useState, useCallback, useEffect } from "react";
+import { ImageIcon } from "@/components/icons";
+import { HERO_FRAME_ASPECT, heroImageFitStyle } from "@/lib/image-variants";
+import type { MediaFolder, MediaPickerFile } from "@/lib/types";
+import MediaPickerModal from "./MediaPickerModal";
 
 function parsePos(raw: string | undefined): [number, number] {
   const m = (raw || "").trim().match(/^(\d{1,3})%?\s+(\d{1,3})%?$/);
@@ -13,6 +14,10 @@ function parsePos(raw: string | undefined): [number, number] {
   return [x, y];
 }
 
+function clampPercent(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
 export default function ImageField({
   name,
   label,
@@ -20,48 +25,150 @@ export default function ImageField({
   positionName,
   positionValue,
   mediaFiles,
+  folders,
   compact = false,
+  initialAspectRatio,
 }: {
   name: string;
   label: string;
   value: string;
   positionName?: string;
   positionValue?: string;
-  mediaFiles?: { path: string; filename: string }[];
+  mediaFiles?: MediaPickerFile[];
+  folders?: MediaFolder[];
   compact?: boolean;
+  initialAspectRatio?: number | null;
 }) {
   const posName = positionName || `${name}Position`;
   const [path, setPath] = useState(value);
   const initialPos = parsePos(positionValue);
   const [pos, setPos] = useState<[number, number]>(initialPos);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [brokenPath, setBrokenPath] = useState<string | null>(null);
+  const [heroRatio, setHeroRatio] = useState<{ path: string; ratio: number } | null>(
+    name === "heroImage" &&
+      !compact &&
+      initialAspectRatio &&
+      Number.isFinite(initialAspectRatio) &&
+      initialAspectRatio > 0
+      ? { path: value, ratio: initialAspectRatio }
+      : null
+  );
   const [dragging, setDragging] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const draggingRef = useRef(false);
+  const activePointerId = useRef<number | null>(null);
+  const cleanupWindowDragRef = useRef<(() => void) | null>(null);
+  const files = mediaFiles ?? [];
+  const folderList = folders ?? [];
 
   const posString = `${pos[0]}% ${pos[1]}%`;
+  const broken = !!path && brokenPath === path;
+  const isHero = name === "heroImage";
+  const heroAr =
+    heroRatio && heroRatio.path === path ? heroRatio.ratio : HERO_FRAME_ASPECT;
+  const heroFillsFrame = Math.abs(heroAr - HERO_FRAME_ASPECT) < 0.01;
 
-  const updateFromPointer = useCallback((e: React.PointerEvent | PointerEvent) => {
+  const updateFromPointer = useCallback((clientX: number, clientY: number) => {
     const box = boxRef.current;
     if (!box) return;
     const rect = box.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
-    setPos([Math.max(0, Math.min(100, x)), Math.max(0, Math.min(100, y))]);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = clampPercent(((clientX - rect.left) / rect.width) * 100);
+    const y = clampPercent(((clientY - rect.top) / rect.height) * 100);
+    setPos([x, y]);
   }, []);
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    (e.target as Element).setPointerCapture(e.pointerId);
+  const stopDragging = useCallback((pointerId?: number) => {
+    if (pointerId !== undefined && activePointerId.current !== pointerId) return;
+    activePointerId.current = null;
+    draggingRef.current = false;
+    setDragging(false);
+    cleanupWindowDragRef.current?.();
+    cleanupWindowDragRef.current = null;
+  }, []);
+
+  useEffect(
+    () => () => {
+      cleanupWindowDragRef.current?.();
+      cleanupWindowDragRef.current = null;
+    },
+    []
+  );
+
+  // Billedet kan være færdigindlæst før React hydrerer (SSR), så "load" ikke fanges.
+  // Mål derfor det allerede indlæste billede, så Hero-rammen får det rigtige forhold.
+  useEffect(() => {
+    if (!isHero || compact) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setHeroRatio({ path, ratio: img.naturalWidth / img.naturalHeight });
+    }
+  }, [path, isHero, compact]);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (compact) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (activePointerId.current !== null && activePointerId.current !== e.pointerId) return;
+    const box = boxRef.current;
+    if (!box) return;
+    e.preventDefault();
+    draggingRef.current = true;
+    activePointerId.current = e.pointerId;
     setDragging(true);
-    updateFromPointer(e);
+    updateFromPointer(e.clientX, e.clientY);
+
+    let captured = false;
+    try {
+      box.setPointerCapture(e.pointerId);
+      captured = box.hasPointerCapture(e.pointerId);
+    } catch {}
+    if (!captured) {
+      // Fallback hvis pointer capture ikke virker: følg pointeren på hele vinduet.
+      cleanupWindowDragRef.current?.();
+      const pointerId = e.pointerId;
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || !draggingRef.current) return;
+        ev.preventDefault();
+        updateFromPointer(ev.clientX, ev.clientY);
+      };
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId === pointerId) stopDragging(pointerId);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+      cleanupWindowDragRef.current = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+      };
+    }
   };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!dragging) return;
-    updateFromPointer(e);
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || activePointerId.current !== e.pointerId) return;
+    e.preventDefault();
+    updateFromPointer(e.clientX, e.clientY);
   };
-  const onPointerUp = () => setDragging(false);
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== e.pointerId) return;
+    const box = boxRef.current;
+    if (box) {
+      try {
+        if (box.hasPointerCapture(e.pointerId)) {
+          box.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+    }
+    stopDragging(e.pointerId);
+  };
+
+  const onLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current === e.pointerId) stopDragging(e.pointerId);
+  };
 
   return (
     <div>
@@ -75,38 +182,100 @@ export default function ImageField({
           onPointerDown={compact ? undefined : onPointerDown}
           onPointerMove={compact ? undefined : onPointerMove}
           onPointerUp={compact ? undefined : onPointerUp}
-          onPointerLeave={compact ? undefined : () => setDragging(false)}
+          onPointerCancel={compact ? undefined : onPointerUp}
+          onLostPointerCapture={compact ? undefined : onLostPointerCapture}
+          onDragStart={compact ? undefined : (e) => e.preventDefault()}
           className={`relative mb-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 ${
-            compact ? "aspect-[4/3] w-40" : "select-none touch-none"
+            compact
+              ? "aspect-[4/3] w-40"
+              : isHero
+                ? `aspect-[4/3] w-full max-w-[480px] [container-type:size] select-none touch-none ${
+                    dragging ? "cursor-grabbing ring-2 ring-amber-400" : "cursor-grab"
+                  }`
+                : `select-none touch-none ${
+                    dragging ? "cursor-grabbing ring-2 ring-amber-400" : "cursor-grab"
+                  }`
           }`}
           style={
-            compact
+            compact || isHero
               ? undefined
-              : { aspectRatio: name === "heroImage" ? "4 / 3" : "4 / 5", maxHeight: 360 }
+              : { aspectRatio: "4 / 5", maxHeight: 360 }
           }
-          title={compact ? undefined : "Træk i billedet for at placere motivet"}
+          title={compact ? undefined : "Træk i billedet for at flytte fokuspunktet"}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            ref={imgRef}
             src={path}
             alt="Forhåndsvisning"
-            className="absolute inset-0 h-full w-full object-cover pointer-events-none"
-            style={{ objectPosition: posString }}
+            className={
+              isHero && !compact
+                ? "pointer-events-none absolute max-h-full max-w-full rounded-lg object-contain shadow-md ring-1 ring-slate-200/70"
+                : "pointer-events-none absolute inset-0 h-full w-full object-cover"
+            }
+            style={
+              isHero && !compact
+                ? {
+                    left: `${pos[0]}%`,
+                    top: `${pos[1]}%`,
+                    transform: `translate(-${pos[0]}%, -${pos[1]}%)`,
+                    ...heroImageFitStyle(heroRatio && heroRatio.path === path ? heroRatio.ratio : null),
+                  }
+                : { objectPosition: posString }
+            }
             draggable={false}
+            onError={() => setBrokenPath(path)}
+            onLoad={(e) => {
+              setBrokenPath((b) => (b === path ? null : b));
+              if (isHero && !compact) {
+                const { naturalWidth, naturalHeight } = e.currentTarget;
+                if (naturalWidth > 0 && naturalHeight > 0) {
+                  setHeroRatio({ path, ratio: naturalWidth / naturalHeight });
+                }
+              }
+            }}
           />
-          {!compact ? (
+          {broken ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/85 p-3 text-center">
+              <p className={`${compact ? "text-[10px]" : "max-w-xs text-xs"} font-medium text-red-600`}>
+                Filen findes ikke længere — vælg eller upload et nyt billede.
+              </p>
+            </div>
+          ) : !compact ? (
             <>
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="rounded-full bg-black/45 px-2 py-1 text-[10px] font-medium text-white opacity-0 group-hover:opacity-100">
-                  Træk for at flytte
+                <span
+                  className={`rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-medium text-white transition-opacity ${
+                    dragging ? "opacity-0" : "opacity-0 group-hover:opacity-100"
+                  }`}
+                >
+                  Træk for at flytte fokuspunktet
                 </span>
               </div>
+              {dragging ? (
+                <>
+                  <div
+                    className="pointer-events-none absolute inset-y-0 w-px -translate-x-1/2 bg-white/60"
+                    style={{ left: `${pos[0]}%` }}
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-x-0 h-px -translate-y-1/2 bg-white/60"
+                    style={{ top: `${pos[1]}%` }}
+                  />
+                </>
+              ) : null}
               <div
-                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
+                className={`pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow-lg transition-transform ${
+                  dragging ? "scale-125" : "scale-100"
+                }`}
                 style={{ left: `${pos[0]}%`, top: `${pos[1]}%` }}
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-3 py-2">
-                <p className="text-[11px] font-medium text-white">Træk i billedet — motivet placeres ved krydset</p>
+                <p className="text-[11px] font-medium text-white">
+                  {isHero && heroFillsFrame
+                    ? "Billedet har samme format som rammen — fokuspunktet ændrer ikke visningen"
+                    : "Træk i billedet — fokuspunktet placeres ved krydset"}
+                </p>
               </div>
             </>
           ) : null}
@@ -160,18 +329,11 @@ export default function ImageField({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          disabled={pending}
-          onClick={() => fileRef.current?.click()}
+          onClick={() => setShowPicker(true)}
           className="btn btn-outline btn-sm inline-flex"
         >
-          <UploadIcon className="h-3.5 w-3.5" />
-          {pending ? "Uploader…" : path ? "Udskift billede" : "Upload billede"}
+          {path ? "Skift billede i Mediebibliotek" : "Vælg fra Mediebibliotek"}
         </button>
-        {mediaFiles && mediaFiles.length > 0 ? (
-          <button type="button" onClick={() => setShowPicker((v) => !v)} className="btn btn-outline btn-sm">
-            {showPicker ? "Luk bibliotek" : "Vælg fra Mediebibliotek"}
-          </button>
-        ) : null}
         {compact && path ? (
           <button
             type="button"
@@ -187,49 +349,26 @@ export default function ImageField({
           </span>
         ) : null}
       </div>
-      {showPicker && mediaFiles ? (
-        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
-          <p className="mb-2 text-xs font-medium text-slate-600">Vælg fra Mediebiblioteket — tidligere uploads</p>
-          <MediaPicker
-            files={mediaFiles}
-            max={1}
-            selected={path ? [path] : []}
-            onToggle={(p) => {
+      {showPicker ? (
+        <MediaPickerModal
+          files={files}
+          folders={folderList}
+          max={1}
+          selected={path ? [path] : []}
+          onClose={() => setShowPicker(false)}
+          onSelect={(paths) => {
+            const p = paths[0];
+            if (p && p !== path) {
               setPath(p);
               setPos([50, 50]);
-              setShowPicker(false);
-            }}
-          />
-          <a href="/admin/media" target="_blank" className="mt-2 inline-block text-xs text-amber-600 underline">Åbn Mediebibliotek i ny fane</a>
-        </div>
-      ) : null}
-      {error ? <p className="mt-1.5 text-xs text-red-600">{error}</p> : null}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          setError(null);
-          const fd = new FormData();
-          fd.append("file", file);
-          fd.append("name", label);
-          startTransition(async () => {
-            const res = await uploadImage(fd);
-            if (res.path) {
-              setPath(res.path);
-              setPos([50, 50]);
             }
-            if (res.error) setError(res.error);
-            if (fileRef.current) fileRef.current.value = "";
-          });
-        }}
-      />
+            setShowPicker(false);
+          }}
+        />
+      ) : null}
       <p className="mt-1.5 flex items-center gap-1 text-xs text-slate-400">
-        <ImageIcon className="h-3 w-3" /> JPG, PNG, WebP eller GIF · op til 6 MB
-        {compact ? "" : " — træk i billedet inden du gemmer"}
+        <ImageIcon className="h-3 w-3" /> Vælg eller upload i Mediebiblioteket · JPG, PNG, WebP eller GIF · op til 6 MB · skaleres automatisk til max. 2048 px og mindre størrelser
+        {compact ? "" : " — træk i billedet for at flytte fokuspunktet, og gem med 'Gem alle ændringer'"}
       </p>
     </div>
   );

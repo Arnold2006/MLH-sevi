@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { loadServices, loadSite } from "@/lib/db";
 import { PageBand } from "@/components/ui";
 import CtaBanner from "@/components/site/CtaBanner";
+import { getImageSrcSet } from "@/lib/image-srcset";
+import { IMAGE_SIZES } from "@/lib/image-variants";
 
 export async function generateMetadata({
   params,
@@ -25,6 +27,16 @@ export default async function ServiceDetailPage({
   const [site, services] = await Promise.all([loadSite(), loadServices()]);
   const service = services.find((s) => s.id === id);
   if (!service) notFound();
+
+  const [mainSrcSet, gallery] = await Promise.all([
+    service.image ? getImageSrcSet(service.image) : Promise.resolve(undefined),
+    Promise.all(
+      service.gallery.map(async (src) => ({
+        src,
+        srcSet: await getImageSrcSet(src),
+      }))
+    ),
+  ]);
 
   return (
     <>
@@ -72,6 +84,8 @@ export default async function ServiceDetailPage({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={service.image}
+                  srcSet={mainSrcSet}
+                  sizes={mainSrcSet ? IMAGE_SIZES.detail : undefined}
                   alt={service.title}
                   className="aspect-[4/3] w-full rounded-2xl object-cover shadow-lg"
                 />
@@ -88,7 +102,7 @@ export default async function ServiceDetailPage({
                 Et udvalg af opgaver, jeg har løst.
               </p>
               <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {service.gallery.map((src, i) => (
+                {gallery.map(({ src, srcSet }, i) => (
                   <a
                     key={`${src}-${i}`}
                     href={src}
@@ -99,6 +113,8 @@ export default async function ServiceDetailPage({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={src}
+                      srcSet={srcSet}
+                      sizes={srcSet ? IMAGE_SIZES.gallery : undefined}
                       alt={`${service.title} – udført opgave ${i + 1}`}
                       loading="lazy"
                       className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-105"

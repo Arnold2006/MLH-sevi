@@ -1,7 +1,7 @@
 import { promises as fsp } from "fs";
 import path from "path";
 import PageHeader from "@/components/admin/PageHeader";
-import { DownloadIcon } from "@/components/icons";
+import BackupDownloadButton from "@/components/admin/BackupDownloadButton";
 import { listMediaFiles } from "@/lib/media";
 import { loadSite } from "@/lib/db";
 
@@ -28,24 +28,22 @@ export default async function AdminBackupPage() {
       <div className="card p-6">
         <h2 className="text-lg font-bold text-slate-900">Indhold i backuppen</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Zippen indeholder <code>data/</code> (indstillinger, ydelser, beskeder, adgangskode) og <code>uploads/</code> (alle billeder). For {siteName || "siden"} er det pt. {dataCount} JSON-filer og {media.length} billeder i Mediebiblioteket.
+          Zippen indeholder <code>data/</code> (indstillinger, ydelser, mediemapper, beskeder, adgangskode) og <code>uploads/</code> (alle billeder). For {siteName || "siden"} er det pt. {dataCount} JSON-filer og {media.length} billeder i Mediebiblioteket.
         </p>
         <ul className="mt-4 list-disc pl-5 text-sm text-slate-600">
           <li>
             <code>data/site.json</code> — virksomhedsoplysninger, forsider, positioner, bullets
           </li>
           <li>
-            <code>data/*.json</code> — ydelser, beskeder, password-hash
+            <code>data/*.json</code> — ydelser, mediemapper, beskeder, password-hash
           </li>
           <li>
             <code>uploads/*</code> — alle uploadede billeder
           </li>
         </ul>
         <div className="mt-6 flex flex-wrap gap-3">
-          <a href="/api/backup" className="btn btn-primary inline-flex items-center gap-2">
-            <DownloadIcon className="h-4 w-4" /> Download backup.zip
-          </a>
-          <span className="self-center text-xs text-slate-400">Kræver ejer-login (samme køn som admin). Pak ud og læg mapperne tilbage for at gendanne.</span>
+          <BackupDownloadButton />
+          <span className="self-center text-xs text-slate-400">Pak ud og læg mapperne tilbage for at gendanne.</span>
         </div>
       </div>
       <div className="card mt-4 bg-amber-50 p-4 ring-1 ring-amber-200 ring-inset">
